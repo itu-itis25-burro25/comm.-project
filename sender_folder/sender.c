@@ -6,6 +6,7 @@
 
 #include "packet.h"
 #include "SW_helpers.h"
+#include "GBN_sender.h"
 #include "sender_config.h"
 #include "utilities.h"
 #include "logger.h"
@@ -37,8 +38,17 @@ int main(int argc, char* argv[]){
     struct sockaddr_in emulator_addr;
     init_sockaddrr_in(&emulator_addr , config.emulator_IP , config.emulator_port);
 
-    if(config.arq_type == STOP_AND_WAIT) send_file_SW(sockfd , emulator_addr , file , &config); // if false return failure remember to add
-
+    if(config.arq_type == STOP_AND_WAIT){
+        if (!send_file_SW(sockfd , emulator_addr , file , &config)){
+            return false;
+        }
+    else if(config.arq_type == GO_BACK_N){
+        if(!send_file_GBN(sockfd , &emulator_addr , file , &config)){
+            return false;
+        }
+    }else if(config.arq_type == SELECTIVE){
+        
+    }
 
     fclose(file);
     close_logFile();

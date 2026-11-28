@@ -18,7 +18,7 @@ static bool transmit_until_acked(int sockfd , struct sockaddr_in* emulator_addr 
     bool has_been_transmitted = false;
     int retries = 0;
 
-     enum log_event_type send_event = (packet->header.type == FIN_PACKET) ? EV_SEND_FIN : EV_SEND_DATA;
+    enum log_event_type send_event = (packet->header.type == FIN_PACKET) ? EV_SEND_FIN : EV_SEND_DATA;
 
     while(1){
         struct timeval send_time , recv_time;

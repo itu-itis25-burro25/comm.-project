@@ -16,7 +16,7 @@ static struct option long_options[] = {
 
 void defaults_configurations(struct configuration* config){
 
-    config->emulator_port = 5000;
+    config->emulator_port = 8000;
     config->arq_type = STOP_AND_WAIT;
     config->k = 8;
     config->max_payload = 1024;

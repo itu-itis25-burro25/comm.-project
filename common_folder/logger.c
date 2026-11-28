@@ -144,3 +144,4 @@ void log_emu_event(enum emu_log_event event, const char *dir,
             bytes,
             detail ? detail : "");
 }
+

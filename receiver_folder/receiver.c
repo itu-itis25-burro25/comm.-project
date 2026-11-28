@@ -11,6 +11,8 @@
 #include "receiver_config.h"
 #include "utilities.h"
 #include "SW_receiver.h"
+#include "GBN_receiver.h"
+#include "SR_receiver.h"
 #include "logger.h"
 
 
@@ -54,7 +56,10 @@ int main(int argc , char* argv[]){
             if(!receive_file_SW(sockfd , file , &config)) exit(EXIT_FAILURE);
             break;
         case SELECTIVE:
+            if(!receive_file_GBN(sockfd , file , &config)) exit(EXIT_FAILURE);
+            break;
         case GO_BACK_N:
+            if(!receive_file_SR(sockfd , file , &config)) exit(EXIT_FAILURE);
             break;
     }
 
