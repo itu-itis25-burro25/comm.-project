@@ -12,7 +12,7 @@ EMU_CORE_SRCS = emulator_folder/prng.c emulator_folder/scenario.c \
                 common_folder/logger.c
 EMU_SRCS = emulator_folder/emulator.c $(EMU_CORE_SRCS)
 
-.PHONY: all tests test clean
+.PHONY: all tests test check clean
 
 all: $(BIN_DIR)/sender $(BIN_DIR)/receiver $(BIN_DIR)/emulator
 
@@ -39,6 +39,9 @@ $(BIN_DIR)/test_emulator_unit: tests/test_emulator_unit.c $(EMU_CORE_SRCS) | $(B
 test: tests
 	./$(BIN_DIR)/test_crc32
 	./$(BIN_DIR)/test_emulator_unit
+
+check: all test
+	bash tests/test_arq_integration.sh
 
 clean:
 	rm -rf $(BIN_DIR)

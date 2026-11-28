@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdbool.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -39,25 +40,27 @@ int main(int argc, char* argv[]){
     struct sockaddr_in emulator_addr;
     init_sockaddrr_in(&emulator_addr , config.emulator_IP , config.emulator_port);
 
-    if(config.arq_type == STOP_AND_WAIT){
-        if (!send_file_SW(sockfd , emulator_addr , file , &config)){
-            return 1;
-        }
-    else if(config.arq_type == GO_BACK_N){
-        if(!send_file_GBN(sockfd , &emulator_addr , file , &config)){
-            return 1;
-        }
-    }else if(config.arq_type == SELECTIVE){
-        if(!send_file_SR(sockfd , &emulator_addr , file , &config)){
-            return 1;
-        }
+    bool transfer_ok = false;
+    switch (config.arq_type) {
+        case STOP_AND_WAIT:
+            transfer_ok = send_file_SW(sockfd, emulator_addr, file, &config);
+            break;
+        case GO_BACK_N:
+            transfer_ok = send_file_GBN(sockfd, &emulator_addr, file, &config);
+            break;
+        case SELECTIVE:
+            transfer_ok = send_file_SR(sockfd, &emulator_addr, file, &config);
+            break;
+        default:
+            transfer_ok = false;
+            break;
     }
 
     fclose(file);
     close_logFile();
     close(sockfd);
 
-    return 0;
+    return transfer_ok ? EXIT_SUCCESS : EXIT_FAILURE;
     
 
 }

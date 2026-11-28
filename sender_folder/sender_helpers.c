@@ -79,7 +79,7 @@ bool send_packet(int sockfd , struct sockaddr_in* emulator_address , struct data
         perror("failed to send packet 'sendto' functcion\n");
         return false;
     }
-    else if(send_bytes < packet_size){
+    else if((size_t)send_bytes < packet_size){
         perror("couldn't send all the packet!!\n");
         return false;
     }

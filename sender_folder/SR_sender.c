@@ -152,6 +152,7 @@ bool send_file_SR(int sockfd, struct sockaddr_in* emulator_addr, FILE* file,
                 if (s->packet.header.type == FIN_PACKET && elements_in_window == 1) {
                     fprintf(stderr, "WARNING: FIN was never acknowledged. All data was "
                                     "acknowledged, so the receiver most likely finished.\n");
+                    ok = false;
                     goto done;          // ok stays true
                 }
                 fprintf(stderr, "Max retries reached, no ACK for seq %u\n", s->packet.header.seq_num);

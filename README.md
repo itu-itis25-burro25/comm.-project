@@ -44,7 +44,7 @@ comm.-project/
 │       ├── logparse.py     # CSV log & scenario parsers
 │       ├── metrics.py      # Completion time, goodput, retrans overhead, utilization, RTT/RTO
 │       └── plots.py        # Summary tables + all experiment PNG figures
-├── tests/                  # C unit tests (test_crc32, test_emulator_unit)
+├── tests/                  # C unit tests and end-to-end ARQ integration checks
 ├── data/                   # Deterministic test files (testfile_256k.bin, testfile_16k.bin)
 └── bin/                    # Compiled binaries (gitignored)
 ```
@@ -58,6 +58,7 @@ Requirements: `gcc` (C11 / POSIX, standard C library + `-lm`), `python3` (`matpl
 ```bash
 make all      # Build bin/sender, bin/receiver, bin/emulator
 make test     # Build and run bin/test_crc32 and bin/test_emulator_unit
+make check    # Build, run unit tests, and run 28 end-to-end protocol checks
 make clean    # Remove bin/
 ```
 
@@ -178,7 +179,7 @@ python3 scripts/analysis/plots.py runs --out-dir runs/plots
 
 ### 5.4 `scripts/run_one.sh` & `scripts/run_experiments.sh`
 
-* **`run_one.sh`**: `--protocol <SW|GBN|SR|STOP_AND_WAIT|GO_BACK_N|SELECTIVE>`, `--window <W>`, `--k <bits>`, `--payload <bytes>`, `--scenario <path>`, `--seed <int>`, `--input <path>`, `--run-dir <path>`, `--sender-port <p>`, `--ack-port <p>`, `--receiver-port <p>`, `--min-rto <sec>`, `--max-rto <sec>`, `--max-retries <n>`, `--linger <sec>`, `--timeout <sec>`, `--emu-args "<args>"`.
+* **`run_one.sh`**: `--protocol <SW|GBN|SR|STOP_AND_WAIT|GO_BACK_N|SELECTIVE>`, `--window <W>`, `--k <bits>`, `--payload <bytes>`, `--scenario <path>`, `--seed <int>`, `--input <path>`, `--run-dir <path>`, `--sender-port <p>`, `--ack-port <p>`, `--receiver-port <p>`, `--min-rto <sec>`, `--max-rto <sec>`, `--max-retries <n>`, `--linger <sec>`, `--timeout <sec>`, `--emu-args "<args>"`, `--allow-hash-mismatch` (for experiments that deliberately test sequence-space limits).
 * **`run_experiments.sh`**: `[exp1|exp2|exp3|exp4|exp5|all ...]`, `--protocols <SW,GBN,SR>`, `--input <path>`, `--out-dir <path>`, `--min-rto <sec>`, `--max-rto <sec>`, `--max-retries <n>`, `--linger <sec>`, `--timeout <sec>`, `--skip-existing`, `--no-plots`, `--dry-run`.
 
 ---

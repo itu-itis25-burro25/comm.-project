@@ -1,0 +1,1 @@
+WARNING: window_size > 2^(k-1) = 8, Selective Repeat can fail with this window

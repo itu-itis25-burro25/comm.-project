@@ -34,7 +34,6 @@ static bool transmit_until_acked(int sockfd , struct sockaddr_in* emulator_addr 
 
         if(result == ACK_ERROR) return false;
         if(result == ACK_OK){
-            log_normal_event(EV_ACK_RECV , seq_num , -1 , -1);
             if(!has_been_transmitted){
                 update_RTT_estimator(send_time , recv_time , srtt , rtt_variation , rto , config->max_rto , config->min_rto);
 
@@ -101,6 +100,7 @@ bool send_file_SW(int sockfd , struct sockaddr_in emulator_addr , FILE* file , c
                                  sequence_number , config , &srtt , &rtt_variation , &rto)){
         fprintf(stderr , "WARNING: FIN was never acknowledged. All data was acknowledged, "
                          "so the receiver most likely finished.\n");
+        return false;
     }
 
     printf("file sended successfully\n");

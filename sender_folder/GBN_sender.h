@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <sys/socket.h>
+#include <netinet/in.h>
 #include <stdio.h>
 
 #include "sender_config.h"

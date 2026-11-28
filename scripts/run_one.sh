@@ -21,6 +21,7 @@ MAX_RETRIES=20
 LINGER="2.0"
 RECV_TIMEOUT="20.0"
 EMU_EXTRA_ARGS=""
+ALLOW_HASH_MISMATCH=0
 
 usage() {
     cat <<EOF
@@ -42,6 +43,7 @@ Usage: $0 [options]
   --linger <sec>           Receiver linger duration in seconds (default: $LINGER)
   --timeout <sec>          Receiver inactivity timeout in seconds (default: $RECV_TIMEOUT)
   --emu-args "<args>"      Extra CLI arguments forwarded to emulator
+  --allow-hash-mismatch    Allow an expected integrity mismatch (Experiment 5)
 EOF
 }
 
@@ -76,6 +78,7 @@ while [[ $# -gt 0 ]]; do
         --linger)        LINGER="$2"; shift 2 ;;
         --timeout)       RECV_TIMEOUT="$2"; shift 2 ;;
         --emu-args)      EMU_EXTRA_ARGS="$2"; shift 2 ;;
+        --allow-hash-mismatch) ALLOW_HASH_MISMATCH=1; shift ;;
         -h|--help)       usage; exit 0 ;;
         *)
             echo "Unknown argument: $1" >&2
@@ -295,4 +298,14 @@ PYEOF
 )"
 
 echo "Run complete: dir=$RUN_DIR protocol=$PROTOCOL W=$WINDOW k=$K_BITS seed=$SEED sender_rc=$SENDER_RC recv_rc=$RECV_RC sha256_match=$SHA_MATCH"
-exit "$SENDER_RC"
+if [[ "$SENDER_RC" -ne 0 ]]; then
+    exit "$SENDER_RC"
+fi
+if [[ "$RECV_RC" -ne 0 ]]; then
+    exit "$RECV_RC"
+fi
+if [[ "$SHA_MATCH" != "true" && "$ALLOW_HASH_MISMATCH" -ne 1 ]]; then
+    echo "Received file hash does not match the input." >&2
+    exit 1
+fi
+exit 0

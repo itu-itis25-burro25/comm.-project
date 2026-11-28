@@ -43,24 +43,42 @@ def compute_run_metrics(run_dir: str) -> Dict[str, Any]:
 
     t_start_us = send_data[0].time_us
 
-    first_fin_idx: Optional[int] = None
-    for idx, ev in enumerate(sender_events):
-        if ev.event == "SEND_FIN":
-            first_fin_idx = idx
-            break
+    file_size_bytes = int(params["input_size_bytes"])
+    max_payload = int(params["max_payload"])
+    k_bits = int(params["k"])
+    data_packet_count = (file_size_bytes + max_payload - 1) // max_payload
+    if data_packet_count == 0:
+        raise ValueError(f"No data packets in {run_dir}")
 
-    ack_search_slice = sender_events[:first_fin_idx] if first_fin_idx is not None else sender_events
-    data_acks = [e for e in ack_search_slice if e.event == "ACK_RECV"]
-    if not data_acks:
-        data_acks = [e for e in sender_events if e.event == "ACK_RECV"]
-    if not data_acks:
-        raise ValueError(f"No ACK_RECV events found in {run_dir}/sender.csv")
+    seq_space = 1 << k_bits
+    last_data_seq = (data_packet_count - 1) % seq_space
+    last_data_sends = [
+        e for e in send_data
+        if e.seq == last_data_seq and e.is_retransmission == 0
+    ]
+    if not last_data_sends:
+        raise ValueError(f"No initial send found for final data sequence {last_data_seq} in {run_dir}")
+    final_data_send_us = last_data_sends[-1].time_us
 
-    t_end_us = data_acks[-1].time_us
+    data_acks = [
+        e for e in sender_events
+        if e.event == "ACK_RECV" and e.seq == last_data_seq and e.time_us >= final_data_send_us
+    ]
+    # A Go-Back-N ACK for FIN is cumulative, so it also acknowledges the
+    # final DATA packet if that packet's own ACK was lost.
+    if not data_acks and params.get("protocol") == "GO_BACK_N":
+        fin_seq = data_packet_count % seq_space
+        data_acks = [
+            e for e in sender_events
+            if e.event == "ACK_RECV" and e.seq == fin_seq and e.time_us >= final_data_send_us
+        ]
+    if not data_acks:
+        raise ValueError(f"No ACK for final data sequence {last_data_seq} in {run_dir}/sender.csv")
+
+    t_end_us = min(e.time_us for e in data_acks)
     completion_time_us = max(1, t_end_us - t_start_us)
     completion_time_s = completion_time_us / 1e6
 
-    file_size_bytes = int(params["input_size_bytes"])
     goodput_Bps = file_size_bytes / completion_time_s
     goodput_bps = goodput_Bps * 8.0
 

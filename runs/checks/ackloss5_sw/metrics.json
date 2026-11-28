@@ -1,0 +1,66 @@
+{
+  "run_dir": "/home/abdulvahab/Library/comm.-project/runs/checks/ackloss5_sw",
+  "protocol": "STOP_AND_WAIT",
+  "window_size": 1,
+  "k": 7,
+  "seed": 404,
+  "file_size_bytes": 16384,
+  "completion_time_us": 898978,
+  "completion_time_s": 0.898978,
+  "goodput_Bps": 18225.140103539798,
+  "goodput_kbps": 145.80112082831837,
+  "new_data_packets": 16,
+  "retrans_data_packets": 2,
+  "new_data_bytes": 16560,
+  "retrans_data_bytes": 2070,
+  "total_data_bytes": 18630,
+  "retransmission_overhead": 0.1111111111111111,
+  "link_rate_bps": 1000000.0,
+  "link_utilization": 0.1473673438059663,
+  "integrity_match": true,
+  "input_sha256": "b456c1d797303647c205538f504c3626f11abff27a61a14a41efdfd5b500f59d",
+  "received_sha256": "b456c1d797303647c205538f504c3626f11abff27a61a14a41efdfd5b500f59d",
+  "timeout_count": 2,
+  "rtt_ms": {
+    "count": 15,
+    "min": 40.628,
+    "mean": 48.607733333333336,
+    "max": 49.327
+  },
+  "srtt_ms": {
+    "count": 15,
+    "min": 48.071,
+    "mean": 49.18513333333333,
+    "max": 49.31
+  },
+  "rto_ms": {
+    "count": 15,
+    "min": 52.323,
+    "mean": 75.9812,
+    "max": 147.93
+  },
+  "receiver_event_counts": {
+    "RECV_DATA": 16,
+    "ACK_SEND": 19,
+    "RECV_DUP": 2,
+    "FIN_RECV": 1
+  },
+  "emulator_event_counts": {
+    "ARRIVE": 38,
+    "ENQUEUE": 36,
+    "DELIVER": 36,
+    "DROP_LOSS": 2
+  },
+  "emulator_s2r_delay_ms": {
+    "count": 19,
+    "min": 20.158,
+    "mean": 28.015473684210527,
+    "max": 28.561
+  },
+  "emulator_r2s_delay_ms": {
+    "count": 17,
+    "min": 20.148,
+    "mean": 20.247,
+    "max": 20.354
+  }
+}

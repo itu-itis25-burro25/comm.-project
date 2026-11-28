@@ -131,6 +131,7 @@ bool send_file_GBN(int sockfd, struct sockaddr_in* emulator_addr, FILE* file,
                     if (eof_sent && elements_in_window == 1) {           
                         fprintf(stderr, "WARNING: FIN was never acknowledged. All data was "
                                         "acknowledged, so the receiver most likely finished.\n");
+                        ok = false;
                         goto done;                                       
                     }
                     fprintf(stderr, "Max retries reached, no ACK for seq %u\n", base_seq);

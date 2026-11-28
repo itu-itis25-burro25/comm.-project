@@ -1,0 +1,19 @@
+{
+  "protocol": "GO_BACK_N",
+  "window_size": 2,
+  "k": 7,
+  "max_payload": 1024,
+  "scenario_source": "/home/abdulvahab/Library/comm.-project/scenarios/baseline.scn",
+  "seed": 101,
+  "input_file": "/home/abdulvahab/Library/comm.-project/data/testfile_16k.bin",
+  "input_size_bytes": 16384,
+  "sender_port": 5000,
+  "ack_port": 8000,
+  "receiver_port": 7000,
+  "min_rto": 0.05,
+  "max_rto": 0.5,
+  "max_retries": 5,
+  "linger_duration": 0.2,
+  "receiver_timeout": 3.0,
+  "emu_extra_args": ""
+}

@@ -1,0 +1,9 @@
+{
+  "input_file": "/home/abdulvahab/Library/comm.-project/data/testfile_16k.bin",
+  "received_file": "/home/abdulvahab/Library/comm.-project/runs/checks/duplicate5_gbn/received.bin",
+  "input_sha256": "b456c1d797303647c205538f504c3626f11abff27a61a14a41efdfd5b500f59d",
+  "received_sha256": "b456c1d797303647c205538f504c3626f11abff27a61a14a41efdfd5b500f59d",
+  "input_bytes": 16384,
+  "received_bytes": 16384,
+  "match": true
+}

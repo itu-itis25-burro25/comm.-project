@@ -162,6 +162,10 @@ execute_run() {
     fi
 
     echo "=== Running $exp_name/$run_id (proto=$full_proto W=$window k=$k_bits scn=$scenario_file seed=$seed) ==="
+    local allow_hash_args=()
+    if [[ "$exp_name" == "exp5" ]]; then
+        allow_hash_args+=(--allow-hash-mismatch)
+    fi
     set +e
     "$RUN_ONE" \
         --protocol "$full_proto" \
@@ -176,13 +180,35 @@ execute_run() {
         --max-rto "$MAX_RTO" \
         --max-retries "$MAX_RETRIES" \
         --linger "$LINGER" \
-        --timeout "$RECV_TIMEOUT"
+        --timeout "$RECV_TIMEOUT" \
+        "${allow_hash_args[@]}"
     local rc=$?
     set -e
 
     TOTAL_EXECUTED=$((TOTAL_EXECUTED + 1))
 
-    if [[ $rc -ne 0 ]]; then
+    local expected_match=true
+    if [[ "$exp_name" == "exp5" ]]; then
+        local window_limit
+        if [[ "$short_proto" == "GBN" ]]; then
+            window_limit=$(( (1 << k_bits) - 1 ))
+        else
+            window_limit=$(( 1 << (k_bits - 1) ))
+        fi
+        if (( window > window_limit )); then
+            expected_match=false
+        fi
+    fi
+
+    local actual_match=missing
+    if [[ -f "$run_dir/sha256.json" ]]; then
+        actual_match="$(python3 -c 'import json,sys; print("true" if json.load(open(sys.argv[1])).get("match") else "false")' "$run_dir/sha256.json")"
+    fi
+
+    if [[ "$actual_match" != "$expected_match" ]]; then
+        echo "  [WARN] expected sha256_match=$expected_match, got $actual_match for $exp_name/$run_id"
+        TOTAL_WARNINGS=$((TOTAL_WARNINGS + 1))
+    elif [[ $rc -ne 0 && "$expected_match" == "true" ]]; then
         echo "  [WARN] run_one.sh exited with status $rc for $exp_name/$run_id"
         TOTAL_WARNINGS=$((TOTAL_WARNINGS + 1))
     fi

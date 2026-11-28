@@ -77,7 +77,7 @@ bool send_ack(int sockfd , struct sockaddr_in* destination_addr , uint32_t ack_n
         perror("couldn't send ACK\n");
         return false;
     }
-    if(send_bytes != ack_size){
+    if((size_t)send_bytes != ack_size){
         fprintf(stderr , "incomplete ACK transmission");
         return false;
     }

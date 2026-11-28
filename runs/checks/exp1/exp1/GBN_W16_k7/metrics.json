@@ -1,0 +1,64 @@
+{
+  "run_dir": "/home/abdulvahab/Library/comm.-project/runs/checks/exp1/exp1/GBN_W16_k7",
+  "protocol": "GO_BACK_N",
+  "window_size": 16,
+  "k": 7,
+  "seed": 101,
+  "file_size_bytes": 16384,
+  "completion_time_us": 173387,
+  "completion_time_s": 0.173387,
+  "goodput_Bps": 94493.82018259731,
+  "goodput_kbps": 755.9505614607784,
+  "new_data_packets": 16,
+  "retrans_data_packets": 0,
+  "new_data_bytes": 16560,
+  "retrans_data_bytes": 0,
+  "total_data_bytes": 16560,
+  "retransmission_overhead": 0.0,
+  "link_rate_bps": 1000000.0,
+  "link_utilization": 0.7640711241327203,
+  "integrity_match": true,
+  "input_sha256": "b456c1d797303647c205538f504c3626f11abff27a61a14a41efdfd5b500f59d",
+  "received_sha256": "b456c1d797303647c205538f504c3626f11abff27a61a14a41efdfd5b500f59d",
+  "timeout_count": 0,
+  "rtt_ms": {
+    "count": 17,
+    "min": 49.506,
+    "mean": 111.97588235294117,
+    "max": 173.13
+  },
+  "srtt_ms": {
+    "count": 17,
+    "min": 49.506,
+    "mean": 81.60788235294117,
+    "max": 123.255
+  },
+  "rto_ms": {
+    "count": 17,
+    "min": 129.468,
+    "mean": 216.39335294117646,
+    "max": 328.653
+  },
+  "receiver_event_counts": {
+    "RECV_DATA": 16,
+    "ACK_SEND": 17,
+    "FIN_RECV": 1
+  },
+  "emulator_event_counts": {
+    "ARRIVE": 34,
+    "ENQUEUE": 34,
+    "DELIVER": 34
+  },
+  "emulator_s2r_delay_ms": {
+    "count": 17,
+    "min": 28.583,
+    "mean": 91.13052941176471,
+    "max": 152.346
+  },
+  "emulator_r2s_delay_ms": {
+    "count": 17,
+    "min": 20.171,
+    "mean": 20.23435294117647,
+    "max": 20.33
+  }
+}
