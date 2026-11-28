@@ -7,6 +7,7 @@
 #include "packet.h"
 #include "SW_helpers.h"
 #include "GBN_sender.h"
+#include "SR_sender.h"
 #include "sender_config.h"
 #include "utilities.h"
 #include "logger.h"
@@ -40,14 +41,16 @@ int main(int argc, char* argv[]){
 
     if(config.arq_type == STOP_AND_WAIT){
         if (!send_file_SW(sockfd , emulator_addr , file , &config)){
-            return false;
+            return 1;
         }
     else if(config.arq_type == GO_BACK_N){
         if(!send_file_GBN(sockfd , &emulator_addr , file , &config)){
-            return false;
+            return 1;
         }
     }else if(config.arq_type == SELECTIVE){
-        
+        if(!send_file_SR(sockfd , &emulator_addr , file , &config)){
+            return 1;
+        }
     }
 
     fclose(file);

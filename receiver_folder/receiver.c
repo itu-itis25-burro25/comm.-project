@@ -55,10 +55,10 @@ int main(int argc , char* argv[]){
         case STOP_AND_WAIT:
             if(!receive_file_SW(sockfd , file , &config)) exit(EXIT_FAILURE);
             break;
-        case SELECTIVE:
+        case GO_BACK_N:
             if(!receive_file_GBN(sockfd , file , &config)) exit(EXIT_FAILURE);
             break;
-        case GO_BACK_N:
+        case SELECTIVE:
             if(!receive_file_SR(sockfd , file , &config)) exit(EXIT_FAILURE);
             break;
     }
