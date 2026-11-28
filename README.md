@@ -1,5 +1,7 @@
 # BLG 337E — Project 1: Reliable Data Transfer over UDP
 
+**Team Members:** Abdulvahab Burro (`150250042`) & Ahmet Yasir Göktepe (`150220036`)
+
 Implementation and experimental evaluation of a reliable unidirectional file transfer protocol (**Stop-and-Wait**, **Go-Back-N**, and **Selective Repeat**) over UDP (`127.0.0.1`) with custom IEEE 802.3 CRC-32, RFC 6298 adaptive RTO, a full-duplex impairment emulator, reproducible automation scripts, and Python log analysis/plotting tools.
 
 ---

@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from logparse import parse_endpoint_log
 
 try:
-    import theory  # Optional Student A theoretical curve module
+    import theory  # Analytical curves for Experiments 1, 2, 3, and 5
 except ImportError:
     theory = None
 

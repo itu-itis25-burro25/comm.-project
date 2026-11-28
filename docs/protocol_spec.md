@@ -1,5 +1,10 @@
 # BLG 337E — Project 1: Reliable Data Transfer Protocol Specification
 
+**Course:** BLG 337E — Principles of Computer Communications (Istanbul Technical University)  
+**Team Members:** Abdulvahab Burro (`150250042`) & Ahmet Yasir Göktepe (`150220036`)
+
+---
+
 ## 1. Architectural Overview
 
 The reliable file transfer system consists of three independent user-space POSIX C processes (`sender`, `emulator`, `receiver`) communicating strictly via UDP datagrams over the IPv4 loopback interface (`127.0.0.1`):

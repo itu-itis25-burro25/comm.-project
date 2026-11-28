@@ -1,5 +1,10 @@
 # BLG 337E — Project 1 Technical Report: Reliable Data Transfer over UDP
 
+**Course:** BLG 337E — Principles of Computer Communications (Istanbul Technical University)  
+**Team Members:** Abdulvahab Burro (`150250042`) & Ahmet Yasir Göktepe (`150220036`)
+
+---
+
 ## 1. System Overview & Baseline Configuration
 
 ### 1.1 System Architecture
@@ -282,16 +287,16 @@ To make Experiment 5 **100% deterministic** (`seed = 505`, `0%` random loss), we
 
 ### 9.1 Division of Work
 
-Both team members collaborated on shared contracts (packet header, port map, CSV log schemas, metric definitions) and cross-reviewed each other's modules:
+Both team members (**Abdulvahab Burro — `150250042`** and **Ahmet Yasir Göktepe — `150220036`**) collaborated on shared contracts (packet header, port map, CSV log schemas, metric definitions) and cross-reviewed each other's modules:
 
 | Area / Deliverable | Primary Owner | Reviewer | Summary of Contributions |
 |---|---|---|---|
-| Binary packet format, endpoint CLI & socket helpers (`common_folder/packet.h`, `utilities.[ch]`, `*_config.[ch]`, `*_helpers.[ch]`) | **Student A** | **Student B** | Packed 11-byte header, RFC 6298 RTO estimator, socket timeout/linger helpers. |
-| ARQ Senders & Receivers (`SW_*`, `GBN_*`, `SR_*`, `sender.c`, `receiver.c`) | **Student A** | **Student B** | Stop-and-Wait, Go-Back-N, Selective Repeat state machines, reorder buffer, integration tests (`tests/test_arq_integration.sh`), plus joint SR queue-buildup deadline fix. |
-| IEEE 802.3 CRC-32 & CSV Logger (`common_folder/crc32.[ch]`, `logger.[ch]`, `tests/test_crc32.c`) | **Student B** | **Student A** | Custom table-driven CRC-32 (`0xCBF43926`) and microsecond monotonic endpoint/emulator CSV loggers. |
-| Full-Duplex Impairment Emulator (`emulator_folder/*`, `tests/test_emulator_unit.c`) | **Student B** | **Student A** | 12-stream `xoshiro256**` PRNG, `.scn` parser & per-packet actions, min-heap event queue, $L/R$ FIFO link, order-preserving jitter, all impairments, `pselect` loop. |
-| Scenarios, Automation, Metrics, Theory & Plots (`scenarios/*`, `scripts/*`, `README.md`) | **Student B** | **Student A** | 18 `.scn` scenarios (incl. deterministic Exp 5), `run_one.sh`, 84-run `run_experiments.sh`, `logparse.py`, `metrics.py`, `theory.py`, `plots.py`. |
-| Protocol Specification & Technical Report (`docs/protocol_spec.md`, `docs/report.md`) | **Joint (A & B)** | **Joint (A & B)** | State-machine spec, mathematical derivations, full 84-run 256 KiB execution, analysis, and reproducibility documentation. |
+| Binary packet format, endpoint CLI & socket helpers (`common_folder/packet.h`, `utilities.[ch]`, `*_config.[ch]`, `*_helpers.[ch]`) | **Abdulvahab Burro (`150250042`)** | **Ahmet Yasir Göktepe (`150220036`)** | Packed 11-byte header, RFC 6298 RTO estimator, socket timeout/linger helpers. |
+| ARQ Senders & Receivers (`SW_*`, `GBN_*`, `SR_*`, `sender.c`, `receiver.c`) | **Abdulvahab Burro (`150250042`)** | **Ahmet Yasir Göktepe (`150220036`)** | Stop-and-Wait, Go-Back-N, Selective Repeat state machines, reorder buffer, integration tests (`tests/test_arq_integration.sh`), plus joint SR queue-buildup deadline fix. |
+| IEEE 802.3 CRC-32 & CSV Logger (`common_folder/crc32.[ch]`, `logger.[ch]`, `tests/test_crc32.c`) | **Ahmet Yasir Göktepe (`150220036`)** | **Abdulvahab Burro (`150250042`)** | Custom table-driven CRC-32 (`0xCBF43926`) and microsecond monotonic endpoint/emulator CSV loggers. |
+| Full-Duplex Impairment Emulator (`emulator_folder/*`, `tests/test_emulator_unit.c`) | **Ahmet Yasir Göktepe (`150220036`)** | **Abdulvahab Burro (`150250042`)** | 12-stream `xoshiro256**` PRNG, `.scn` parser & per-packet actions, min-heap event queue, $L/R$ FIFO link, order-preserving jitter, all impairments, `pselect` loop. |
+| Scenarios, Automation, Metrics, Theory & Plots (`scenarios/*`, `scripts/*`, `README.md`) | **Ahmet Yasir Göktepe (`150220036`)** | **Abdulvahab Burro (`150250042`)** | 18 `.scn` scenarios (incl. deterministic Exp 5), `run_one.sh`, 84-run `run_experiments.sh`, `logparse.py`, `metrics.py`, `theory.py`, `plots.py`. |
+| Protocol Specification & Technical Report (`docs/protocol_spec.md`, `docs/report.md`) | **Abdulvahab Burro & Ahmet Yasir Göktepe** | **Abdulvahab Burro & Ahmet Yasir Göktepe** | State-machine spec, mathematical derivations, full 84-run 256 KiB execution, analysis, and reproducibility documentation. |
 
 ### 9.2 AI Use Statement
 
