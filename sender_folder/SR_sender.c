@@ -117,6 +117,14 @@ bool send_file_SR(int sockfd, struct sockaddr_in* emulator_addr, FILE* file,
                     long rtt_us = (recv_time.tv_sec - s->first_send_time.tv_sec) * 1000000L
                                 + (recv_time.tv_usec - s->first_send_time.tv_usec);
                     log_rtt_event(EV_RTT_SAMPLE, ack_seq, rtt_us, (long)(srtt * 1e6), (long)(rto * 1e6));
+
+                    for (int j = 0; j < elements_in_window; j++) {
+                        struct window_slot* w = &buffer[(base_index + j) % config->window_size];
+                        if (!w->has_acked && !w->retransmitted) {
+                            double dl = tv_to_sec(&w->first_send_time) + rto;
+                            if (dl > w->deadline) w->deadline = dl;
+                        }
+                    }
                 }
             } else {
                 log_normal_event(EV_AKC_STALE, ack_seq, -1, -1);   // old, out of window, or duplicate ACK

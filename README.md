@@ -36,6 +36,9 @@ comm.-project/
 ├── receiver_folder/        # Receiver binary sources (validation, ACKs, file writer, config)
 ├── emulator_folder/        # Impairment emulator (xoshiro256** PRNG, scenario parser, min-heap, link/FIFO, pselect)
 ├── scenarios/              # .scn scenario files (passthrough, baseline, smoke_impair, exp2..exp5)
+├── docs/
+│   ├── protocol_spec.md    # Binary packet header, ARQ state machines, and RFC 6298 RTO specification
+│   └── report.md           # Full technical report, derivations, 84-run analysis, and reproduction guide
 ├── scripts/
 │   ├── generate_testfile.py
 │   ├── run_one.sh          # Single end-to-end run + SHA-256 verification
@@ -43,6 +46,7 @@ comm.-project/
 │   └── analysis/
 │       ├── logparse.py     # CSV log & scenario parsers
 │       ├── metrics.py      # Completion time, goodput, retrans overhead, utilization, RTT/RTO
+│       ├── theory.py       # Analytical formulas for Experiments 1, 2, 3, and 5
 │       └── plots.py        # Summary tables + all experiment PNG figures
 ├── tests/                  # C unit tests and end-to-end ARQ integration checks
 ├── data/                   # Deterministic test files (testfile_256k.bin, testfile_16k.bin)
@@ -132,7 +136,7 @@ python3 scripts/analysis/plots.py runs --out-dir runs/plots
 | `-p <bytes>` | `1024` | Max payload size per packet (`1..1400`) |
 | `-r <retries>` | `3` | Max retransmissions before aborting |
 | `--emulatorIP <ip>` | `127.0.0.1` | Emulator IPv4 address |
-| `--emulatorPort <port>` | `5000` | Emulator sender-side UDP port |
+| `--emulatorPort <port>` | `8000` | Emulator sender-side UDP port (pass `5000` with emulator) |
 | `--minimumRTO <sec>` | `1.0` | Lower bound on adaptive RTO in seconds |
 | `--maximumRTO <sec>` | `60.0` | Upper bound on adaptive RTO in seconds |
 | `--logFileName <path>` | `default_senderLog.txt` | Sender CSV log output path (max 99 chars) |

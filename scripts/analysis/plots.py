@@ -166,8 +166,12 @@ def plot_exp1(runs: List[Dict[str, Any]], out_dir: str) -> Optional[str]:
     if theory is not None and hasattr(theory, "exp1_utilization"):
         try:
             w_grid = [1, 2, 4, 8, 16, 32]
-            t_vals = [float(theory.exp1_utilization(w)) * 100.0 for w in w_grid]
+            n_pkts = runs[0].get("new_data_packets", 256)
+            t_vals = [float(theory.exp1_utilization(w, n_pkts)) * 100.0 for w in w_grid]
             ax1.plot(w_grid, t_vals, "k:", linewidth=1.8, label="Theory")
+            if hasattr(theory, "exp1_goodput_kbps"):
+                t_gp = [float(theory.exp1_goodput_kbps(w, n_pkts)) for w in w_grid]
+                ax2.plot(w_grid, t_gp, "k:", linewidth=1.8, label="Theory")
         except Exception:
             pass
 
@@ -281,8 +285,12 @@ def plot_exp3(runs: List[Dict[str, Any]], out_dir: str) -> Tuple[Optional[str], 
 
         if theory is not None and hasattr(theory, "exp3_utilization"):
             try:
-                t_u = [float(theory.exp3_utilization(proto, win, d)) * 100.0 for d in ds]
+                n_pkts = pts[0][1].get("new_data_packets", 256)
+                t_u = [float(theory.exp3_utilization(proto, win, d, n_pkts)) * 100.0 for d in ds]
                 ax1.plot(ds, t_u, linestyle=":", color=color, linewidth=1.5, label=f"{label} (theory)")
+                if hasattr(theory, "exp3_goodput_kbps"):
+                    t_g = [float(theory.exp3_goodput_kbps(proto, win, d, n_pkts)) for d in ds]
+                    ax2.plot(ds, t_g, linestyle=":", color=color, linewidth=1.5, label=f"{label} (theory)")
             except Exception:
                 pass
 
@@ -445,7 +453,7 @@ def plot_exp5(runs: List[Dict[str, Any]], out_dir: str) -> Optional[str]:
     if not ordered_keys:
         return None
 
-    fig, axes = plt.subplots(len(ordered_keys), 1, figsize=(11, 2.2 * len(ordered_keys) + 0.8), squeeze=False)
+    fig, axes = plt.subplots(len(ordered_keys), 1, figsize=(11, 2.35 * len(ordered_keys) + 1.0), squeeze=False)
     for row_idx, (proto, k_val) in enumerate(ordered_keys):
         ax = axes[row_idx][0]
         gruns = sorted(groups[(proto, k_val)], key=lambda r: r["window_size"])
@@ -456,20 +464,21 @@ def plot_exp5(runs: List[Dict[str, Any]], out_dir: str) -> Optional[str]:
         for w, ok in zip(ws, ok_flags):
             color = "#2ca02c" if ok else "#d62728"
             rect = mpatches.FancyBboxPatch(
-                (w - 0.4, 0.15), 0.8, 0.7,
+                (w - 0.4, 0.12), 0.8, 0.68,
                 boxstyle="round,pad=0.04", facecolor=color, edgecolor="black", linewidth=0.8
             )
             ax.add_patch(rect)
-            ax.text(w, 0.5, "OK" if ok else "FAIL", ha="center", va="center",
+            ax.text(w, 0.46, "OK" if ok else "FAIL", ha="center", va="center",
                     color="white", fontweight="bold", fontsize=8.5)
 
         ax.axvline(w_limit + 0.5, color="black", linestyle="--", linewidth=1.8)
-        ax.text(w_limit + 0.55, 0.92, f"Theoretical max W={w_limit}",
-                va="top", ha="left" if w_limit + 0.5 < max(ws) else "right",
-                fontsize=8.5, fontweight="bold")
+        ax.text(w_limit + 0.5, 0.90, f"Max safe W={w_limit}",
+                va="bottom", ha="center",
+                fontsize=8.5, fontweight="bold",
+                bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor="none", alpha=0.85))
 
-        ax.set_xlim(min(ws) - 0.7, max(ws) + 1.5)
-        ax.set_ylim(0, 1.05)
+        ax.set_xlim(min(ws) - 0.7, max(ws) + 1.0)
+        ax.set_ylim(0, 1.18)
         ax.set_xticks(ws)
         ax.set_yticks([])
         ax.set_title(f"{PROTO_LABELS.get(proto, proto)}, k={k_val} (2^k={2**k_val}, theoretical limit W={w_limit})",
@@ -479,9 +488,9 @@ def plot_exp5(runs: List[Dict[str, Any]], out_dir: str) -> Optional[str]:
 
     pass_patch = mpatches.Patch(color="#2ca02c", label="SHA-256 MATCH (Intact)")
     fail_patch = mpatches.Patch(color="#d62728", label="SHA-256 MISMATCH (Corrupted)")
-    fig.legend(handles=[pass_patch, fail_patch], loc="upper right", ncol=2)
-    fig.suptitle("Exp 5: Sequence-Number Space Window Limits", fontsize=12, y=0.995)
-    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    fig.suptitle("Exp 5: Sequence-Number Space Window Limits", fontsize=12, fontweight="bold", y=0.99)
+    fig.legend(handles=[pass_patch, fail_patch], loc="upper center", bbox_to_anchor=(0.5, 0.955), ncol=2, frameon=True)
+    fig.tight_layout(rect=[0, 0, 1, 0.91])
 
     out_path = os.path.join(out_dir, "exp5_seqnum_limits.png")
     fig.savefig(out_path)

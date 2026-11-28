@@ -1,0 +1,35 @@
+starting file transfer with 'STOP AND WAIT' protocol...
+
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 24
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+timeout occured , retries left: 25
+packet retransmitted
+file sended successfully

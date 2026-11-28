@@ -1,0 +1,19 @@
+{
+  "protocol": "STOP_AND_WAIT",
+  "window_size": 1,
+  "k": 7,
+  "max_payload": 1024,
+  "scenario_source": "/home/yasir/blg337/comm.-project/scenarios/exp4_corrupt5.scn",
+  "seed": 404,
+  "input_file": "/home/yasir/blg337/comm.-project/data/testfile_256k.bin",
+  "input_size_bytes": 262144,
+  "sender_port": 5000,
+  "ack_port": 8000,
+  "receiver_port": 7000,
+  "min_rto": 0.1,
+  "max_rto": 10.0,
+  "max_retries": 25,
+  "linger_duration": 2.0,
+  "receiver_timeout": 20.0,
+  "emu_extra_args": ""
+}

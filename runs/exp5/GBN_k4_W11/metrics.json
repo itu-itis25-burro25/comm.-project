@@ -1,0 +1,66 @@
+{
+  "run_dir": "/home/yasir/blg337/comm.-project/runs/exp5/GBN_k4_W11",
+  "protocol": "GO_BACK_N",
+  "window_size": 11,
+  "k": 4,
+  "seed": 505,
+  "file_size_bytes": 262144,
+  "completion_time_us": 3200564,
+  "completion_time_s": 3.200564,
+  "goodput_Bps": 81905.56414431956,
+  "goodput_kbps": 655.2445131545566,
+  "new_data_packets": 256,
+  "retrans_data_packets": 11,
+  "new_data_bytes": 264960,
+  "retrans_data_bytes": 11385,
+  "total_data_bytes": 276345,
+  "retransmission_overhead": 0.04119850187265917,
+  "link_rate_bps": 1000000.0,
+  "link_utilization": 0.662283272573209,
+  "integrity_match": true,
+  "input_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
+  "received_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
+  "timeout_count": 1,
+  "rtt_ms": {
+    "count": 241,
+    "min": 49.693,
+    "mean": 92.05314937759336,
+    "max": 173.888
+  },
+  "srtt_ms": {
+    "count": 241,
+    "min": 90.053,
+    "mean": 93.2837468879668,
+    "max": 145.639
+  },
+  "rto_ms": {
+    "count": 241,
+    "min": 100.0,
+    "mean": 114.16285477178423,
+    "max": 397.31
+  },
+  "receiver_event_counts": {
+    "RECV_DATA": 256,
+    "ACK_SEND": 268,
+    "RECV_DUP": 11,
+    "FIN_RECV": 1
+  },
+  "emulator_event_counts": {
+    "ARRIVE": 536,
+    "ENQUEUE": 520,
+    "DELIVER": 520,
+    "ACTION_DROP": 16
+  },
+  "emulator_s2r_delay_ms": {
+    "count": 268,
+    "min": 28.346,
+    "mean": 71.70968656716418,
+    "max": 153.335
+  },
+  "emulator_r2s_delay_ms": {
+    "count": 252,
+    "min": 20.114,
+    "mean": 20.208305555555555,
+    "max": 20.351
+  }
+}

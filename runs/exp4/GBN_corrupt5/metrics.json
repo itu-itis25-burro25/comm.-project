@@ -1,0 +1,67 @@
+{
+  "run_dir": "/home/yasir/blg337/comm.-project/runs/exp4/GBN_corrupt5",
+  "protocol": "GO_BACK_N",
+  "window_size": 16,
+  "k": 7,
+  "seed": 404,
+  "file_size_bytes": 262144,
+  "completion_time_us": 6111783,
+  "completion_time_s": 6.111783,
+  "goodput_Bps": 42891.575175362086,
+  "goodput_kbps": 343.1326014028967,
+  "new_data_packets": 256,
+  "retrans_data_packets": 163,
+  "new_data_bytes": 264960,
+  "retrans_data_bytes": 168705,
+  "total_data_bytes": 433665,
+  "retransmission_overhead": 0.38902147971360385,
+  "link_rate_bps": 1000000.0,
+  "link_utilization": 0.3468185961445293,
+  "integrity_match": true,
+  "input_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
+  "received_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
+  "timeout_count": 12,
+  "rtt_ms": {
+    "count": 102,
+    "min": 49.136,
+    "mean": 128.83469607843136,
+    "max": 173.125
+  },
+  "srtt_ms": {
+    "count": 102,
+    "min": 49.136,
+    "mean": 123.13256862745098,
+    "max": 132.417
+  },
+  "rto_ms": {
+    "count": 102,
+    "min": 129.124,
+    "mean": 154.95310784313725,
+    "max": 329.202
+  },
+  "receiver_event_counts": {
+    "RECV_DATA": 256,
+    "ACK_SEND": 404,
+    "RECV_CORRUPT": 19,
+    "RECV_DUP": 147,
+    "FIN_RECV": 1
+  },
+  "emulator_event_counts": {
+    "ARRIVE": 827,
+    "ENQUEUE": 827,
+    "DELIVER": 827,
+    "CORRUPT": 34
+  },
+  "emulator_s2r_delay_ms": {
+    "count": 423,
+    "min": 28.351,
+    "mean": 101.17759101654846,
+    "max": 152.719
+  },
+  "emulator_r2s_delay_ms": {
+    "count": 404,
+    "min": 20.135,
+    "mean": 20.271242574257425,
+    "max": 22.073
+  }
+}

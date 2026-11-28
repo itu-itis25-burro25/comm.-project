@@ -1,0 +1,9 @@
+{
+  "input_file": "/home/yasir/blg337/comm.-project/data/testfile_256k.bin",
+  "received_file": "/home/yasir/blg337/comm.-project/runs/exp5/SR_k3_W5/received.bin",
+  "input_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
+  "received_sha256": "1d77ebf3fa79a6c5b5290c4f1f88edae9a778f67d0ff6226447c7ca6aa116fd8",
+  "input_bytes": 262144,
+  "received_bytes": 262144,
+  "match": false
+}

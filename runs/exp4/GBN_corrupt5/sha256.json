@@ -1,0 +1,9 @@
+{
+  "input_file": "/home/yasir/blg337/comm.-project/data/testfile_256k.bin",
+  "received_file": "/home/yasir/blg337/comm.-project/runs/exp4/GBN_corrupt5/received.bin",
+  "input_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
+  "received_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
+  "input_bytes": 262144,
+  "received_bytes": 262144,
+  "match": true
+}
