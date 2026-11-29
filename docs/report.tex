@@ -1,0 +1,630 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{float}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black,citecolor=blue!60!black]{hyperref}
+
+% Works both in repo (../runs/plots/) and in standalone Overleaf upload (figures/)
+\graphicspath{{../runs/plots/}{figures/}{./}}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\emergencystretch=2.5em
+\setlist[itemize]{topsep=3pt,itemsep=2pt,leftmargin=18pt}
+\setlist[enumerate]{topsep=3pt,itemsep=3pt,leftmargin=20pt}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small BLG 337E -- Principles of Computer Communications}
+\fancyhead[R]{\small Project 1 Technical Report}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\title{\vspace{-0.8cm}\textbf{BLG 337E -- Principles of Computer Communications}\\[4pt]
+\Large Project 1 Technical Report: Reliable Data Transfer over UDP}
+\author{Abdulvahab Burro (\texttt{150250042}) \quad \& \quad Ahmet Yasir G\"{o}ktepe (\texttt{150220036})\\[2pt]
+\small Department of Computer Engineering, Istanbul Technical University}
+\date{November 29, 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\section{System Overview \& Baseline Configuration}
+
+\subsection{System Architecture}
+
+Our implementation realizes a reliable, unidirectional file transfer system over UDP sockets on Linux (\texttt{POSIX} C11, standard C library + \texttt{-lm} only) decomposed into three isolated processes communicating exclusively over \texttt{127.0.0.1}:
+
+\begin{enumerate}
+  \item \textbf{\texttt{bin/sender} (\texttt{sender\_folder/}):} Segments the input binary file into fixed-maximum-payload chunks, prepends an 11-byte packed binary header protected by a custom IEEE 802.3 CRC-32 (\texttt{common\_folder/crc32.c}), executes the selected ARQ state machine (\textbf{Stop-and-Wait}, \textbf{Go-Back-N}, or \textbf{Selective Repeat}) over sequence space $\mathbb{Z}_{2^k}$ ($3 \le k \le 8$), adapts its retransmission timeout (RTO) via RFC 6298 + Karn's rule (\texttt{common\_folder/utilities.c}), and logs microsecond-resolution events (\texttt{CLOCK\_MONOTONIC}) to \texttt{sender.csv}.
+  \item \textbf{\texttt{bin/emulator} (\texttt{emulator\_folder/}):} Full-duplex user-space impairment relay driven by a \texttt{pselect()} event loop and a binary min-heap delivery scheduler (\texttt{event\_queue.c}). Each direction (\texttt{S2R}: port \texttt{5000 -> 7000}, \texttt{R2S}: port \texttt{8000 -> sender ephemeral port}) maintains its own serialization link rate $R$ ($L/R$ seconds per $L$-byte UDP payload), 128-packet FIFO tail-drop queue, propagation delay $d_{\mathrm{prop}}$, order-preserving uniform jitter $[-j, +j]$, probabilistic impairments (data loss, ACK loss, 1-bit corruption, duplication, and 1-packet hold reordering with lone-packet timeout release), and deterministic per-packet \texttt{action} rules. Randomness is isolated across 12 independent \texttt{xoshiro256**} PRNG streams (\texttt{prng.c}) seeded via SplitMix64 from a single runtime \texttt{--seed}.
+  \item \textbf{\texttt{bin/receiver} (\texttt{receiver\_folder/}):} Validates framing and IEEE 802.3 CRC-32, enforces protocol-specific duplicate and out-of-order rules (including a $W$-slot circular reorder buffer in Selective Repeat), emits cumulative (\texttt{GBN}) or individual (\texttt{SW}/\texttt{SR}) \texttt{ACK\_PACKET} frames, reconstructs the output binary file, lingers after \texttt{FIN\_PACKET} to re-acknowledge trailing retransmissions, and logs events to \texttt{receiver.csv}.
+\end{enumerate}
+
+Companion protocol header specifications and finite-state machine diagrams are provided in the accompanying \emph{Protocol Specification} document.
+
+\subsection{Baseline Parameters}
+
+All experiments start from the baseline configuration mandated in Section 3.1 of the assignment specification, varying only the parameters under study:
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{L{3.5cm} L{4.2cm} Y}
+\toprule
+\textbf{Parameter} & \textbf{Baseline Value} & \textbf{Wire / Implementation Detail} \\
+\midrule
+Input test file & \texttt{data/testfile\_256k.bin} ($262{,}144\text{ B} = 256\text{ KiB}$) & SHA-256: \texttt{2dd0334c371fd1e59c16adaf2e070596}\allowbreak\texttt{dd947b2015ef64bf941b96cb9abbfd80} \\
+\addlinespace[2pt]
+Max payload size & $1{,}024\text{ B}$ & $N = 256$ full \texttt{DATA\_PACKET} frames + $1$ zero-payload \texttt{FIN\_PACKET} \\
+\addlinespace[2pt]
+Binary header size & $11\text{ B}$ (\texttt{\_\_attribute\_\_((packed))}) & $L_{\mathrm{data}} = 1{,}035\text{ B}$ ($8{,}280\text{ bits}$), $L_{\mathrm{ack}} = L_{\mathrm{fin}} = 11\text{ B}$ ($88\text{ bits}$) \\
+\addlinespace[2pt]
+Link rate ($R$) & $1{,}000{,}000\text{ bit/s}$ ($1\text{ Mbit/s}$) per direction & $T_{\mathrm{data}} = \frac{8 \times 1035}{10^6} = 8.280\text{ ms}$, $T_{\mathrm{ack}} = \frac{8 \times 11}{10^6} = 0.088\text{ ms}$ \\
+\addlinespace[2pt]
+Emulator FIFO capacity ($C$) & $128\text{ packets}$ per direction & Tail-drop if in-flight serialized queue exceeds $C$ \\
+\addlinespace[2pt]
+Propagation delay ($d_{\mathrm{prop}}$) & $20\text{ ms}$ per direction & Unloaded base $\mathrm{RTT}_0 = T_{\mathrm{data}} + 2 d_{\mathrm{prop}} + T_{\mathrm{ack}} = 48.368\text{ ms}$ \\
+\addlinespace[2pt]
+Impairments \& jitter & $0$ & \texttt{jitter = data\_loss = ack\_loss = corrupt = duplicate = reorder = 0} \\
+\addlinespace[2pt]
+Sequence-number width ($k$) & $7\text{ bits}$ & Modulus $2^7 = 128$ (\texttt{0..127}) \\
+\addlinespace[2pt]
+Window size ($W$) & $16$ (\texttt{GBN}, \texttt{SR}); $1$ (\texttt{SW}) & Runtime configurable via \texttt{-w}; automated runs use $\mathrm{RTO}_{\min}=0.10\text{ s}$, $\mathrm{RTO}_{\max}=10.0\text{ s}$, \texttt{linger=2.0 s} \\
+\bottomrule
+\end{tabularx}
+\caption{Baseline configuration parameters and derived serialization constants.}
+\end{table}
+
+\section{Metric Definitions \& Emulator Timing Verification}
+
+All reported metrics are computed directly from the generated CSV logs and \texttt{params.json} / \texttt{sha256.json} by \texttt{scripts/analysis/metrics.py}:
+
+\begin{enumerate}
+  \item \textbf{Completion Time ($T_{\mathrm{comp}}$):} Elapsed monotonic time from the first \texttt{SEND\_DATA} event ($t_{\mathrm{start,us}}$) to the earliest \texttt{ACK\_RECV} acknowledging the final data packet ($\text{\texttt{last\_data\_seq}} = (N - 1) \bmod 2^k$ sent at or after its initial transmission; for Go-Back-N, a cumulative \texttt{ACK\_RECV} for \texttt{fin\_seq} also satisfies this if the final data ACK was lost):
+  \[
+    T_{\mathrm{comp}} = \frac{t_{\mathrm{end,us}} - t_{\mathrm{start,us}}}{10^6}\;\text{[s]}.
+  \]
+  Post-transfer \texttt{FIN} handshaking and receiver \texttt{linger} duration are excluded.
+  \item \textbf{Goodput ($G$):} Original application file size divided by completion time:
+  \[
+    G_{\mathrm{Bps}} = \frac{\text{\texttt{file\_size\_bytes}}}{T_{\mathrm{comp}}}, \qquad
+    G_{\mathrm{kbps}} = \frac{8 \cdot \text{\texttt{file\_size\_bytes}}}{1000 \cdot T_{\mathrm{comp}}}.
+  \]
+  \item \textbf{Retransmission Overhead ($\Omega_{\mathrm{retrans}}$):} Fraction of total transmitted \texttt{SEND\_DATA} UDP payload bytes ($\text{header} + \text{payload}$) belonging to retransmissions ($\text{\texttt{is\_retransmission}} == 1$):
+  \[
+    \Omega_{\mathrm{retrans}} = \frac{\sum_{e \in \text{\texttt{SEND\_DATA}},\;\text{retrans}=1} \mathrm{bytes}(e)}{\sum_{e \in \text{\texttt{SEND\_DATA}}} \mathrm{bytes}(e)}.
+  \]
+  \item \textbf{Link Utilization ($U$):} Fraction of $T_{\mathrm{comp}}$ during which the forward bottleneck link ($R\text{ bit/s}$) transmits \textbf{new} (non-retransmitted) \texttt{SEND\_DATA} frames:
+  \[
+    U = \frac{\frac{8}{R} \sum_{e \in \text{\texttt{SEND\_DATA}},\;\text{retrans}=0} \mathrm{bytes}(e)}{T_{\mathrm{comp}}}.
+  \]
+  \item \textbf{Integrity:} Exact 256-bit SHA-256 digest equality between \texttt{data/testfile\_256k.bin} and \texttt{<run\_dir>/received.bin}.
+  \item \textbf{RTT, SRTT \& RTO Series:} Extracted from sender \texttt{RTT\_SAMPLE} (\texttt{rtt\_us}, \texttt{srtt\_us}, \texttt{rto\_us}) and \texttt{TIMEOUT} log entries.
+\end{enumerate}
+
+\textbf{Emulator Timing Calibration:} On the unloaded \texttt{exp1/SW\_W1\_k7} baseline ($257$ forward frames, $257$ reverse ACKs), \texttt{emulator.csv} recorded a mean \texttt{S2R} one-way delay of \textbf{$28.38\text{ ms}$} against the theoretical $d_{\mathrm{prop}} + T_{\mathrm{data}} = 20.000 + 8.280 = \mathbf{28.280\text{ ms}}$ ($+0.10\text{ ms}$ kernel \texttt{pselect} wakeup overhead) and a mean \texttt{R2S} delay of \textbf{$20.22\text{ ms}$} against $d_{\mathrm{prop}} + T_{\mathrm{ack}} = 20.000 + 0.088 = \mathbf{20.088\text{ ms}}$ ($+0.13\text{ ms}$).
+
+\section{Experiment 1: Ideal Network}
+
+\subsection{Parameters \& Methodology}
+\begin{itemize}
+  \item \textbf{Scenario:} \texttt{scenarios/baseline.scn} (\texttt{seed = 101}, $R = 1\text{ Mbit/s}$, $d_{\mathrm{prop}} = 20\text{ ms}$, $0\%$ impairments, $k = 7$, $256\text{ KiB}$ file).
+  \item \textbf{Sweep:} Stop-and-Wait ($W = 1$), Go-Back-N with $W \in \{1, 2, 4, 8, 16, 32\}$, and Selective Repeat with $W \in \{1, 2, 4, 8, 16, 32\}$ ($13$ runs).
+\end{itemize}
+
+\subsection{Mathematical Derivation (\texttt{scripts/analysis/theory.py})}
+
+Each full data frame carries $L_{\mathrm{data}} = 1035\text{ B}$ ($T_{\mathrm{data}} = 8.280\text{ ms}$) and each ACK carries $L_{\mathrm{ack}} = 11\text{ B}$ ($T_{\mathrm{ack}} = 0.088\text{ ms}$), yielding an unloaded round-trip time:
+\[
+  \mathrm{RTT}_0 = T_{\mathrm{data}} + 2 d_{\mathrm{prop}} + T_{\mathrm{ack}} = 8.280 + 40.000 + 0.088 = 48.368\text{ ms}.
+\]
+In asymptotic steady state ($N \to \infty$), up to $W$ frames can be transmitted per $\mathrm{RTT}_0$ until the forward link saturates at $W^* = \frac{\mathrm{RTT}_0}{T_{\mathrm{data}}} = \frac{48.368}{8.280} = 5.842$ ($\lceil W^* \rceil = 6$ packets):
+\[
+  U_{\infty}(W) = \min\!\left(1,\; \frac{W \cdot T_{\mathrm{data}}}{\mathrm{RTT}_0}\right).
+\]
+For a \textbf{finite transfer of $N = 256$ data packets}, exact pipeline timing from first \texttt{SEND\_DATA} to final \texttt{ACK\_RECV} gives:
+\begin{itemize}
+  \item \textbf{Window-limited regime ($W < W^*$, i.e., $W \in \{1, 2, 4\}$):} Writing $N - 1 = q W + r$ with $q = \lfloor (N-1)/W \rfloor$ and $r = (N-1) \bmod W$, the $(N-1)$-th packet's ACK returns after $(q + 1)$ rounds plus $r$ serialization slots:
+  \[
+    T_{\mathrm{comp}}(W) = (q + 1)\,\mathrm{RTT}_0 + r\,T_{\mathrm{data}}.
+  \]
+  \item \textbf{Link-saturated regime ($W \ge \lceil W^* \rceil = 6$, i.e., $W \in \{8, 16, 32\}$):} All $N$ packets serialize back-to-back without idle gaps in $N \cdot T_{\mathrm{data}} = 2.1197\text{ s}$, and the final ACK arrives $2 d_{\mathrm{prop}} + T_{\mathrm{ack}} = 40.088\text{ ms}$ later:
+  \[
+    T_{\mathrm{comp}}(W) = (N - 1)\,T_{\mathrm{data}} + \mathrm{RTT}_0 = 256 \times 0.00828 + 0.040088 = 2.1598\text{ s}.
+  \]
+\end{itemize}
+Hence finite-transfer utilization and goodput are $U_{256}(W) = \frac{N \cdot T_{\mathrm{data}}}{T_{\mathrm{comp}}(W)}$ (peaking at $\frac{2.1197}{2.1598} = 98.14\%$) and $G_{256}(W) = \frac{8 \times 262144}{1000 \cdot T_{\mathrm{comp}}(W)} = 1000 \cdot U_{256}(W) \cdot \frac{1024}{1035}\text{ kbit/s}$ (peaking at $971.01\text{ kbit/s}$ due to the $11 / 1035 = 1.06\%$ header overhead and $40.09\text{ ms}$ final-ACK drain).
+
+\subsection{Raw Data \& Theory Comparison}
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l r r r r r r r r r l}
+\toprule
+\textbf{Proto} & $W$ & \textbf{Th.\ $T_{\mathrm{comp}}$ (s)} & \textbf{Meas.\ $T_{\mathrm{comp}}$ (s)} & \textbf{Th.\ $U_{256}$ (\%)} & \textbf{Meas.\ $U$ (\%)} & \textbf{Th.\ Goodput} & \textbf{Meas.\ Goodput} & \textbf{Mean RTT} & \textbf{TOs} & \textbf{SHA-256} \\
+\midrule
+\texttt{SW}  & 1  & 12.3822 & 12.5370 & 17.12 & 16.91 & 169.37 & 167.28 & 48.92  & 0 & MATCH \\
+\texttt{GBN} & 1  & 12.3822 & 12.5224 & 17.12 & 16.93 & 169.37 & 167.47 & 48.86  & 0 & MATCH \\
+\texttt{GBN} & 2  & 6.1994  & 6.2733  & 34.19 & 33.79 & 338.28 & 334.30 & 48.92  & 0 & MATCH \\
+\texttt{GBN} & 4  & 3.1204  & 3.1544  & 67.93 & 67.20 & 672.08 & 664.83 & 49.03  & 0 & MATCH \\
+\texttt{GBN} & 8  & 2.1598  & 2.1607  & 98.14 & 98.10 & 971.01 & 970.60 & 66.56  & 0 & MATCH \\
+\texttt{GBN} & 16 & 2.1598  & 2.1606  & 98.14 & 98.11 & 971.01 & 970.64 & 131.12 & 0 & MATCH \\
+\texttt{GBN} & 32 & 2.1598  & 2.1605  & 98.14 & 98.11 & 971.01 & 970.69 & 253.99 & 0 & MATCH \\
+\texttt{SR}  & 1  & 12.3822 & 12.5706 & 17.12 & 16.86 & 169.37 & 166.83 & 49.05  & 0 & MATCH \\
+\texttt{SR}  & 2  & 6.1994  & 6.2910  & 34.19 & 33.69 & 338.28 & 333.36 & 49.06  & 0 & MATCH \\
+\texttt{SR}  & 4  & 3.1204  & 3.1673  & 67.93 & 66.92 & 672.08 & 662.12 & 49.22  & 0 & MATCH \\
+\texttt{SR}  & 8  & 2.1598  & 2.1604  & 98.14 & 98.12 & 971.01 & 970.73 & 66.55  & 0 & MATCH \\
+\texttt{SR}  & 16 & 2.1598  & 2.1605  & 98.14 & 98.11 & 971.01 & 970.66 & 131.10 & 0 & MATCH \\
+\texttt{SR}  & 32 & 2.1598  & 2.1687  & 98.14 & 97.74 & 971.01 & 967.00 & 254.96 & 1 & MATCH \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Experiment 1 analytical vs.\ measured metrics (Goodput in kbit/s, Mean RTT in ms).}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{exp1_ideal_utilization_goodput.png}
+\caption{Experiment 1: Link utilization and goodput versus window size $W$ on the ideal network.}
+\end{figure}
+
+\subsection{Interpretation}
+\begin{enumerate}
+  \item \textbf{Exact Linear Scaling \& Saturation Knee:} For $W \in \{1, 2, 4\}$, measured utilization doubles with each doubling of $W$ ($16.9\% \to 33.8\% \to 67.2\%$), matching theory within $< 0.8\%$ (the tiny residual ${\sim}0.5\text{ ms}$/round comes from user-space socket scheduling). Once $W \ge 8 > W^* = 5.84$, utilization plateaus sharply at \textbf{$98.11\%$} ($970.7\text{ kbit/s}$), matching the exact finite-file ceiling $98.14\%$ ($971.01\text{ kbit/s}$) within \textbf{0.03 percentage points}.
+  \item \textbf{GBN vs.\ SR Equivalence on Lossless Links:} With zero packet loss or reordering, Go-Back-N and Selective Repeat produce virtually identical completion times across all windows ($2.1605\text{ s}$ at $W=16$).
+  \item \textbf{Self-Clocking Queue Buildup ($W > W^*$):} Increasing $W$ beyond $W^* = 5.84$ yields \textbf{zero additional throughput} while inflating standing FIFO queue occupancy and measured RTT: mean RTT stays flat at ${\sim}48.9\text{ ms}$ for $W \le 4$, then climbs to $66.6\text{ ms}$ ($W=8 \approx 8 \times 8.28\text{ ms}$), $131.1\text{ ms}$ ($W=16 \approx 16 \times 8.28\text{ ms}$), and $254.0\text{ ms}$ ($W=32 \approx 31 \times 8.28\text{ ms}$)---classical bufferbloat once $W$ exceeds the bandwidth-delay product.
+\end{enumerate}
+
+\section{Experiment 2: Packet Loss}
+
+\subsection{Parameters \& Methodology}
+\begin{itemize}
+  \item \textbf{Scenarios:} \texttt{scenarios/exp2\_loss\{0,5,10\}.scn} (\texttt{seed = 202}, forward \texttt{data\_loss} $p \in \{0, 0.05, 0.10\}$, \texttt{ack\_loss = 0}, $W = 16$ for \texttt{GBN}/\texttt{SR}, $W = 1$ for \texttt{SW}, $k = 7$).
+\end{itemize}
+
+\subsection{Mathematical Derivation}
+
+Let $p$ denote the independent forward \texttt{DATA} packet loss probability (with lossless ACKs):
+\begin{enumerate}
+  \item \textbf{Stop-and-Wait (\texttt{SW}) and Selective Repeat (\texttt{SR}):} Only the lost packet itself is retransmitted. Each packet requires $M \sim \mathrm{Geometric}(1 - p)$ transmissions with expectation $E[M] = \frac{1}{1 - p}$ and expected retransmissions $E[M] - 1 = \frac{p}{1 - p}$. Thus the theoretical retransmission byte overhead is:
+  \[
+    \Omega_{\mathrm{SW}}(p) = \Omega_{\mathrm{SR}}(p) = \frac{E[M] - 1}{E[M]} = \frac{\frac{p}{1 - p}}{\frac{1}{1 - p}} = p,
+  \]
+  giving \textbf{$0.00\%$}, \textbf{$5.00\%$}, and \textbf{$10.00\%$} at $p = 0, 0.05, 0.10$.
+  \item \textbf{Go-Back-N (\texttt{GBN}, window $W = 16$):} Because the GBN receiver has no reorder buffer ($W_r = 1$) and the sender keeps its window full by sliding past in-order ACKs before the timer on the first lost packet \texttt{base} expires, every loss at \texttt{base} forces all $W - 1$ subsequent packets transmitted in that window to be discarded (\texttt{RECV\_DUP}) and all $W$ packets to be retransmitted together. Each failure event therefore costs $W$ packet transmissions rather than $1$:
+  \[
+    E[M_{\mathrm{GBN}}] = 1 + \frac{W p}{1 - p} = \frac{1 + (W - 1)p}{1 - p}
+    \implies
+    \Omega_{\mathrm{GBN}}(p, W) = \frac{E[M_{\mathrm{GBN}}] - 1}{E[M_{\mathrm{GBN}}]} = \frac{W p}{1 + (W - 1)p}.
+  \]
+  For $W = 16$, this predicts \textbf{$0.00\%$} ($p=0$), \textbf{$45.71\%$} ($p=0.05$), and \textbf{$64.00\%$} ($p=0.10$).
+\end{enumerate}
+
+\subsection{Raw Data \& Theory Comparison}
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l r r r r r r r r r l}
+\toprule
+\textbf{Proto} & $W$ & \textbf{Loss $p$ (\%)} & \textbf{Th.\ Retrans (\%)} & \textbf{Meas.\ Retrans (\%)} & \textbf{TOs} & \textbf{Time (s)} & \textbf{Goodput (kbps)} & \textbf{Link Util (\%)} & \textbf{Mean RTT (ms)} & \textbf{SHA-256} \\
+\midrule
+\texttt{SW}  & 1  & 0  & 0.00  & 0.00  & 0  & 12.5709  & 166.83 & 16.86 & 49.06  & MATCH \\
+\texttt{SW}  & 1  & 5  & 5.00  & 5.54  & 15 & 14.2220  & 147.46 & 14.90 & 48.95  & MATCH \\
+\texttt{SW}  & 1  & 10 & 10.00 & 9.54  & 27 & 15.6055  & 134.39 & 13.58 & 49.02  & MATCH \\
+\texttt{GBN} & 16 & 0  & 0.00  & 0.00  & 0  & 2.1605   & 970.68 & 98.11 & 131.10 & MATCH \\
+\texttt{GBN} & 16 & 5  & 45.71 & 42.86 & 13 & 12.5596  & 166.98 & 16.88 & 129.77 & MATCH \\
+\texttt{GBN} & 16 & 10 & 64.00 & 62.57 & 28 & 106.0331 & 19.78  & 2.00  & 116.98 & MATCH \\
+\texttt{SR}  & 16 & 0  & 0.00  & 0.00  & 0  & 2.1603   & 970.76 & 98.12 & 131.09 & MATCH \\
+\texttt{SR}  & 16 & 5  & 5.00  & 5.54  & 15 & 4.3809   & 478.71 & 48.38 & 111.79 & MATCH \\
+\texttt{SR}  & 16 & 10 & 10.00 & 9.54  & 27 & 7.5162   & 279.02 & 28.20 & 101.89 & MATCH \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Experiment 2 performance and retransmission overhead under forward data packet loss.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{exp2_packet_loss.png}
+\caption{Experiment 2: Goodput and retransmission overhead versus data packet loss rate.}
+\end{figure}
+
+\subsection{Interpretation}
+\begin{enumerate}
+  \item \textbf{Exact Match on Retransmission Overhead:} Measured overhead for \texttt{SW} and \texttt{SR} ($5.54\%$ at $5\%$ loss, $9.54\%$ at $10\%$ loss on the 256-packet finite sample with \texttt{seed=202}) tracks $\Omega = p$ closely, while \texttt{GBN} jumps to \textbf{$42.86\%$} (theory $45.71\%$) and \textbf{$62.57\%$} (theory $64.00\%$)---slightly below the infinite-stream formula only because end-of-file windows contain fewer than 16 remaining packets and secondary losses inside an already-discarded 16-packet burst are recovered within the same Go-Back-N retransmission.
+  \item \textbf{Why GBN Collapses Below SW at $10\%$ Loss:} At $5\%$ loss, \texttt{SR} delivers \textbf{$2.87\times$} the goodput of \texttt{GBN} ($478.71$ vs.\ $166.98\text{ kbps}$). At $10\%$ loss, \texttt{SR} ($279.02\text{ kbps}$) outperforms \texttt{GBN} ($19.78\text{ kbps}$) by \textbf{$14.1\times$}, and even \texttt{SW} ($134.39\text{ kbps}$) beats \texttt{GBN}. In \texttt{GBN}, when a retransmitted window of 16 packets suffers another $10\%$ loss ($1 - 0.9^{16} = 81.5\%$ chance that \emph{at least one} of the 16 retransmitted packets drops), the sender repeatedly hits consecutive timeouts on \texttt{base\_seq} without any un-retransmitted ACK to reset its backed-off \texttt{RTO} (\texttt{RTO} doubles toward $10.0\text{ s}$ under Karn's rule). Selective Repeat avoids this amplification because out-of-order packets stay cached at the receiver and only the single lost sequence number is resent.
+\end{enumerate}
+
+\section{Experiment 3: Propagation Delay \& RTO Tracking}
+
+\subsection{Parameters \& Methodology}
+\begin{itemize}
+  \item \textbf{Scenarios:} \texttt{scenarios/exp3\_delay\{20,50,100,200\}.scn} (\texttt{seed = 303}, one-way $d_{\mathrm{prop}} \in \{20, 50, 100, 200\}\text{ ms}$ with order-preserving uniform jitter $j = 0.10 \cdot d_{\mathrm{prop}} \in \{2, 5, 10, 20\}\text{ ms}$, $0\%$ loss, $k = 7$).
+  \item \textbf{Protocols:} Stop-and-Wait ($W = 1$), Selective Repeat ($W = 16$), and Selective Repeat ($W = 64$)---$12$ runs total.
+\end{itemize}
+
+\subsection{Mathematical Derivation}
+
+With $\mathrm{RTT}_0(d) = T_{\mathrm{data}} + 2 d + T_{\mathrm{ack}} = 8.368\text{ ms} + 2d$, the continuous window size required to keep the $1\text{ Mbit/s}$ forward link $100\%$ busy in steady state is:
+\[
+  W^*(d) = \frac{\mathrm{RTT}_0(d)}{T_{\mathrm{data}}} = \frac{8.368 + 2d\;\text{[ms]}}{8.280\;\text{[ms]}}.
+\]
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{r r r r r r r r r r r}
+\toprule
+$d_{\mathrm{prop}}$ & \textbf{Jitter} & $\mathrm{RTT}_0$ & $W^*$ & $\lceil W^* \rceil$ & \textbf{Th.\ SW} & \textbf{Meas.\ SW} & \textbf{Th.\ SR16} & \textbf{Meas.\ SR16} & \textbf{Th.\ SR64} & \textbf{Meas.\ SR64} \\
+\textbf{(ms)} & $\pm j$ \textbf{(ms)} & \textbf{(ms)} & & \textbf{(pkts)} & $U_{256}$ \textbf{(\%)} & $U$ \textbf{(\%)} & $U_{256}$ \textbf{(\%)} & $U$ \textbf{(\%)} & $U_{256}$ \textbf{(\%)} & $U$ \textbf{(\%)} \\
+\midrule
+20  & $\pm 2$  & 48.37  & 5.84  & 6  & 17.12 & 16.88 & 98.14 & 98.06 & 98.14 & 98.07 \\
+50  & $\pm 5$  & 108.37 & 13.09 & 14 & 7.64  & 7.59  & 95.49 & 95.34 & 95.49 & 95.35 \\
+100 & $\pm 10$ & 208.37 & 25.17 & 26 & 3.97  & 3.96  & 61.30 & 58.64 & 91.37 & 91.13 \\
+200 & $\pm 20$ & 408.37 & 49.32 & 50 & 2.03  & 2.02  & 31.84 & 30.41 & 84.12 & 83.56 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Experiment 3 bandwidth-delay product $W^*$ and theoretical vs.\ measured link utilization. All 12 runs completed with $0$ timeouts and $100\%$ SHA-256 MATCH (full per-run metrics in Section~\ref{sec:raw84}).}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{exp3_propagation_delay.png}
+\caption{Experiment 3: Link utilization and goodput versus one-way propagation delay.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{exp3_rtt_rto_tracking.png}
+\caption{Experiment 3: RFC 6298 RTT, SRTT, and adaptive RTO time-series for Selective Repeat ($W=16$).}
+\end{figure}
+
+\subsection{Interpretation \& Expected Go-Back-N Behaviour}
+\begin{enumerate}
+  \item \textbf{Bandwidth-Delay Product ($W^*$) Dictates Utilization:}
+  \begin{itemize}
+    \item \texttt{SW} ($W = 1$) degrades inversely with $\mathrm{RTT}_0$, falling from $16.88\%$ ($167.0\text{ kbps}$) at $20\text{ ms}$ down to \textbf{$2.02\%$} ($19.99\text{ kbps}$, taking $104.9\text{ s}$) at $200\text{ ms}$.
+    \item \texttt{SR} with $W = 16$ saturates the pipe at $d = 20\text{ ms}$ ($16 > 5.84$) and $d = 50\text{ ms}$ ($16 > 13.09$, $95.34\%$), but becomes \textbf{window-starved} once $W^* > 16$: at $d = 100\text{ ms}$ ($W^* = 25.17$) utilization drops to $58.64\%$, and at $d = 200\text{ ms}$ ($W^* = 49.32$) to $30.41\%$.
+    \item Widening \texttt{SR} to $W = 64 > 49.32$ keeps the link continuously saturated even at $d = 200\text{ ms}$. Finite-transfer utilization at $d = 200\text{ ms}$ is \textbf{$83.56\%$} (matching finite-$N$ theory \textbf{$84.12\%$}) rather than $100\%$ because serializing 256 packets takes $2.12\text{ s}$, while draining the final ACK across the $400\text{ ms}$ round-trip pipe adds $0.40\text{ s}$ ($\frac{2.12}{2.12 + 0.40} = 84.1\%$).
+  \end{itemize}
+  \item \textbf{Adaptive RTO Tracking Without Spurious Timeouts:} As shown in Figure 4, RFC 6298 smoothly tracks both the initial FIFO queue ramp-up ($d = 20, 50\text{ ms}$) and the high-variance uniform jitter ($\pm 10\text{ ms}$ at $d=100\text{ ms}$, $\pm 20\text{ ms}$ at $d=200\text{ ms}$). \texttt{SRTT} centers tightly on the true mean RTT ($131.1, 134.8, 218.8, 424.5\text{ ms}$ for \texttt{SR} $W=16$), while $\mathrm{RTO} = \mathrm{SRTT} + 4\,\mathrm{RTTVAR}$ maintains a responsive safety margin above jitter peaks---yielding \textbf{$0$ false timeouts across all 12 runs}.
+  \item \textbf{Expected Go-Back-N Behaviour (Not Run per Spec Section 3.2.3):}
+  \begin{itemize}
+    \item Because our emulator implements \textbf{order-preserving jitter} (\texttt{departure\_time = max(prev\_departure,\allowbreak\ arrival + delay + jitter)} in \texttt{link.c}) and \texttt{data\_loss = 0}, packets never arrive out of order in Experiment 3. Consequently, for $W = 16$, \textbf{Go-Back-N would achieve virtually identical completion time, link utilization, and goodput to Selective Repeat ($W = 16$)} across all four delays (${\sim}98.1\%, 95.3\%, 58.6\%, 30.4\%$).
+    \item At $W = 64$ with $k = 7$ ($2^7 = 128$), $W = 64 \le 2^7 - 1 = 127$ lies safely within GBN's sequence-space limit, so lossless GBN ($W=64$) would likewise match SR ($W=64$) at ${\sim}83.6\%$ utilization (${\sim}827\text{ kbps}$) at $d = 200\text{ ms}$. However, if even a \emph{single} packet loss or bit error occurred on that $200\text{ ms}$ BDP link at $W = 64$, GBN would discard and retransmit up to \textbf{64 packets ($530\text{ ms}$ of link time)} plus a $> 600\text{ ms}$ timeout stall, whereas SR would retransmit only the single lost packet.
+  \end{itemize}
+\end{enumerate}
+
+\section{Experiment 4: Corruption, Reordering, Duplication \& ACK Loss}
+
+\subsection{Parameters \& Methodology}
+\begin{itemize}
+  \item \textbf{Scenarios:} \texttt{scenarios/exp4\_\{corrupt5,reorder5,duplicate5,ackloss5\}.scn} (\texttt{seed = 404}, baseline $d = 20\text{ ms}$, $R = 1\text{ Mbit/s}$, $k = 7$, $W = 1$ for \texttt{SW}, $W = 16$ for \texttt{GBN} and \texttt{SR}; $12$ runs).
+\end{itemize}
+
+\subsection{Raw Data \& SHA-256 Integrity Verification}
+
+Every single received file ($12/12$) matched the original \texttt{testfile\_256k.bin} SHA-256 digest:
+
+\begin{table}[H]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{l l r r r r r r Y l}
+\toprule
+\textbf{Impairment} & \textbf{Proto} & $W$ & \textbf{Time (s)} & \textbf{Goodput} & \textbf{Retrans} & \textbf{Util} & \textbf{TOs} & \textbf{Key Emulator / Receiver Events} & \textbf{SHA} \\
+\midrule
+Corruption 5\% & \texttt{SW}  & 1  & 15.6272 & 134.20 & 7.58\%  & 13.56\% & 21 & \texttt{CORRUPT:21, RECV\_CORRUPT:11, RECV\_DUP:10} & MATCH \\
+Corruption 5\% & \texttt{GBN} & 16 & 6.1118  & 343.13 & 38.90\% & 34.68\% & 12 & \texttt{CORRUPT:34, RECV\_CORRUPT:19, RECV\_DUP:147} & MATCH \\
+Corruption 5\% & \texttt{SR}  & 16 & 6.1321  & 341.99 & 7.58\%  & 34.57\% & 21 & \texttt{CORRUPT:21, RECV\_CORRUPT:11, RECV\_DUP:10} & MATCH \\
+\addlinespace[2pt]
+Reordering 5\% & \texttt{SW}  & 1  & 14.1526 & 148.18 & 0.00\%  & 14.98\% & 0  & \texttt{REORDER\_HOLD:32, REORDER\_TIMEOUT:32} & MATCH \\
+Reordering 5\% & \texttt{GBN} & 16 & 38.6628 & 54.24  & 48.39\% & 5.48\%  & 15 & \texttt{REORDER\_HOLD:54, RELEASE:52, RECV\_DUP:240} & MATCH \\
+Reordering 5\% & \texttt{SR}  & 16 & 2.1604  & 970.72 & 0.00\%  & 98.11\% & 0  & \texttt{REORDER\_HOLD:30, RELEASE:30, RECV\_DUP:0} & MATCH \\
+\addlinespace[2pt]
+Duplication 5\% & \texttt{SW}  & 1  & 12.5513 & 167.09 & 0.00\%  & 16.89\% & 0  & \texttt{DUPLICATE:35, RECV\_DUP:19} & MATCH \\
+Duplication 5\% & \texttt{GBN} & 16 & 2.1602  & 970.81 & 0.00\%  & 98.12\% & 0  & \texttt{DUPLICATE:35, RECV\_DUP:19} & MATCH \\
+Duplication 5\% & \texttt{SR}  & 16 & 2.1605  & 970.66 & 0.00\%  & 98.11\% & 0  & \texttt{DUPLICATE:35, RECV\_DUP:19} & MATCH \\
+\addlinespace[2pt]
+ACK Loss 5\%   & \texttt{SW}  & 1  & 14.3036 & 146.62 & 5.88\%  & 14.82\% & 16 & \texttt{DROP\_LOSS(R2S):16, RECV\_DUP:16} & MATCH \\
+ACK Loss 5\%   & \texttt{GBN} & 16 & 2.1603  & 970.78 & 0.00\%  & 98.12\% & 0  & \texttt{DROP\_LOSS(R2S):14, RECV\_DUP:0} & MATCH \\
+ACK Loss 5\%   & \texttt{SR}  & 16 & 5.1666  & 405.91 & 5.88\%  & 41.03\% & 16 & \texttt{DROP\_LOSS(R2S):16, RECV\_DUP:16} & MATCH \\
+\bottomrule
+\end{tabularx}
+\caption{Experiment 4 metrics and event counts across $5\%$ corruption, reordering, duplication, and ACK loss.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{exp4_impairments.png}
+\caption{Experiment 4: Goodput, SHA-256 integrity, and retransmission overhead under individual impairments.}
+\end{figure}
+
+\subsection{Comparative Analysis by Impairment}
+\begin{enumerate}
+  \item \textbf{$5\%$ Single-Bit Corruption (\texttt{exp4\_corrupt5.scn}):} Corruption flips 1 random bit in $5\%$ of both \texttt{S2R} (\texttt{DATA}) and \texttt{R2S} (\texttt{ACK}) datagrams. Because the OS computes UDP checksums \emph{after} the emulator modifies the buffer, only our custom IEEE 802.3 CRC-32 catches these errors ($100\%$ caught via \texttt{RECV\_CORRUPT} / \texttt{ACK\_CORRUPT}, preserving SHA-256 integrity). In \texttt{SW} and \texttt{SR}, corrupting either \texttt{DATA(i)} ($11$ frames) or \texttt{ACK(i)} ($10$ frames) triggers a single-packet timeout ($21$ retransmissions $= 7.58\%$ overhead). In \texttt{GBN}, corrupting \texttt{ACK(i)} is masked by cumulative \texttt{ACK(i+1)}, \textbf{but} corrupting \texttt{DATA(i)} causes all 15 following frames to be discarded ($147$ \texttt{RECV\_DUP} events, \textbf{$38.90\%$ overhead}).
+  \item \textbf{$5\%$ Reordering (\texttt{exp4\_reorder5.scn}):} Exposes the sharpest architectural contrast between \texttt{SR} and \texttt{GBN}:
+  \begin{itemize}
+    \item \textbf{\texttt{SR} ($970.72\text{ kbps}$, $0\%$ overhead, $0$ timeouts):} When packet $i$ is held behind packet $i+1$ ($30$ times), \texttt{SR} buffers $i+1$ in its reorder buffer ($\text{offset} = 1 < 16$), flushes $[i, i+1]$ together as soon as $i$ arrives $8.28\text{ ms}$ later, and runs at \textbf{full ideal line speed}.
+    \item \textbf{\texttt{GBN} ($54.24\text{ kbps}$, $48.39\%$ overhead, $15$ timeouts):} Because \texttt{GBN} only accepts \texttt{exp\_seq}, packet $i+1$ arrives early and is \textbf{discarded}; packet $i$ arrives next and advances \texttt{exp\_seq} to $i+1$, leaving a permanent hole at $i+1$ that discards the rest of the window ($240$ \texttt{RECV\_DUP} drops) until timeout. Thus 1-packet reordering behaves identically to packet loss for GBN.
+    \item \textbf{\texttt{SW} ($148.18\text{ kbps}$, $0\%$ overhead, $0$ timeouts):} Since \texttt{SW} never has a second packet in flight, a held packet triggers the emulator's $50\text{ ms}$ lone-packet release timer (\texttt{REORDER\_TIMEOUT: 32}), inflating mean RTT from $48.9\text{ ms}$ to $55.2\text{ ms}$ without exceeding $\mathrm{RTO}_{\min} = 100\text{ ms}$.
+  \end{itemize}
+  \item \textbf{$5\%$ Duplication (\texttt{exp4\_duplicate5.scn}):} All three protocols achieve \textbf{zero timeouts and zero retransmission overhead} (\texttt{SW}: $167.09\text{ kbps}$, \texttt{GBN}: $970.81\text{ kbps}$, \texttt{SR}: $970.66\text{ kbps}$). Duplicate \texttt{DATA} copies ($19$ forward duplicates) are suppressed via sequence-number checks (\texttt{RECV\_DUP}), and duplicate \texttt{ACK} copies ($16$ reverse duplicates) are ignored as \texttt{ACK\_STALE} without corrupting \texttt{SRTT}.
+  \item \textbf{$5\%$ ACK Loss (\texttt{exp4\_ackloss5.scn}):} Here \textbf{Go-Back-N ($970.78\text{ kbps}$, $0.00\%$ overhead, $0$ timeouts)} dramatically outperforms \textbf{Selective Repeat ($405.91\text{ kbps}$, $5.88\%$ overhead, $16$ timeouts)}. In \texttt{GBN}, \texttt{ACK}s are \textbf{cumulative}: when \texttt{ACK(i)} is dropped ($14$ drops), \texttt{ACK(i+1)} arrives $8.28\text{ ms}$ later (well before $\mathrm{RTO} = 140\text{ ms}$) and cumulatively acknowledges both $i$ and $i+1$. In \texttt{SR} (and \texttt{SW}), \texttt{ACK}s are \textbf{individual}: losing \texttt{ACK(i)} leaves slot $i$ unacknowledged, stalling \texttt{base\_seq} once the window fills until slot $i$'s timer expires and packet $i$ is resent (\texttt{RECV\_DUP: 16}, re-ACKed via SR's backward window $[\text{\texttt{exp\_seq}} - W, \text{\texttt{exp\_seq}} - 1]$).
+\end{enumerate}
+
+\section{Experiment 5: Sequence-Number Space Limits}
+
+\subsection{Mathematical Derivation of Safe Window Limits}
+
+With $k$-bit sequence numbers counted modulo $M = 2^k$, aliasing occurs whenever sequence numbers that the receiver accepts as \emph{new} overlap with sequence numbers of \emph{old, already-accepted} frames that the sender may still retransmit if ACKs are lost. A sliding-window protocol with send window $W_s$ and receive window $W_r$ avoids wrap-around ambiguity iff $W_s + W_r \le 2^k$:
+
+\begin{enumerate}
+  \item \textbf{Go-Back-N ($W_s = W,\; W_r = 1$):} Suppose the sender transmits a full window \texttt{0, 1, ..., W-1}, the receiver accepts all $W$ packets in order ($\text{\texttt{exp\_seq}} = W \bmod 2^k$), and \textbf{all $W$ ACKs are lost}. Upon timeout, the sender retransmits \texttt{0, 1, ..., W-1}. For the receiver to reject retransmitted \texttt{seq 0} as a duplicate rather than accepting it as \texttt{exp\_seq}, we require:
+  \[
+    W \bmod 2^k \neq 0 \quad \forall\, 1 \le m \le W
+    \iff W + 1 \le 2^k
+    \iff W_{\max,\mathrm{GBN}}(k) = 2^k - 1.
+  \]
+  For $k = 3$ ($2^3 = 8$): \textbf{$W_{\max,\mathrm{GBN}} = 7$} (fails at $W = 8$). For $k = 4$ ($2^4 = 16$): \textbf{$W_{\max,\mathrm{GBN}} = 15$} (fails at $W = 16$).
+  \item \textbf{Selective Repeat ($W_s = W,\; W_r = W$):} Suppose the sender transmits \texttt{0, 1, ..., W-1}, the receiver accepts and delivers all $W$ packets (advancing its forward receive window to $[W, (2W - 1) \bmod 2^k]$), and \textbf{\texttt{ACK(0)} is lost} while \texttt{ACK(1..W-1)} arrive. The sender retains $\text{\texttt{base\_seq}} = 0$ and retransmits \texttt{seq 0} on timeout. For \texttt{seq 0} not to fall inside the receiver's new forward window $[W, (2W - 1) \bmod 2^k]$, the forward window of width $W$ and backward re-ACK window $[0, W-1]$ of width $W$ must be disjoint modulo $2^k$:
+  \[
+    W + W \le 2^k \iff W_{\max,\mathrm{SR}}(k) = 2^{k-1}.
+  \]
+  For $k = 3$ ($2^3 = 8$): \textbf{$W_{\max,\mathrm{SR}} = 4$} (fails at $W = 5$). For $k = 4$ ($2^4 = 16$): \textbf{$W_{\max,\mathrm{SR}} = 8$} (fails at $W = 9$).
+\end{enumerate}
+
+\subsection{Deterministic Scenario Design \& Experimental Confirmation}
+
+To make Experiment 5 \textbf{$100\%$ deterministic} (\texttt{seed = 505}, $0\%$ random loss), we use per-packet \texttt{action} rules:
+\begin{itemize}
+  \item \textbf{\texttt{exp5\_gbn\_k3.scn} / \texttt{exp5\_gbn\_k4.scn}:} Drops the first reverse \texttt{ACK} occurrence (\texttt{action R2S seq <s> occ 1 drop}) for every sequence number $s \in \{0 \dots 2^k - 1\}$.
+  \item \textbf{\texttt{exp5\_sr\_k3.scn} / \texttt{exp5\_sr\_k4.scn}:} Drops the very first reverse \texttt{ACK} (\texttt{action R2S pkt 1 drop}, i.e., \texttt{ACK(0)}).
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{l r r l l l l Y l}
+\toprule
+\textbf{Proto, $k$} & $2^k$ & $W_{\max}$ & \textbf{Safe Sweep} & \textbf{Safe SHA} & \textbf{Fail $W$} & \textbf{Recv Bytes} & \textbf{Failing \texttt{received.bin} SHA-256} & \textbf{Status} \\
+\midrule
+\texttt{GBN}, $k=3$ & 8  & \textbf{7}  & $W \in \{1..7\}$  & \textbf{7/7 MATCH}   & $W = 8$  & $270{,}336$ ($+8\text{ KiB}$)  & \texttt{8a56bfaba66a...} & \textbf{FAIL} \\
+\texttt{GBN}, $k=4$ & 16 & \textbf{15} & $W \in \{1..15\}$ & \textbf{15/15 MATCH} & $W = 16$ & $278{,}528$ ($+16\text{ KiB}$) & \texttt{48eeb23a2ca5...} & \textbf{FAIL} \\
+\texttt{SR}, $k=3$  & 8  & \textbf{4}  & $W \in \{1..4\}$  & \textbf{4/4 MATCH}   & $W = 5$  & $262{,}144$ (overwrite)        & \texttt{1d77ebf3fa79...} & \textbf{FAIL} \\
+\texttt{SR}, $k=4$  & 16 & \textbf{8}  & $W \in \{1..8\}$  & \textbf{8/8 MATCH}   & $W = 9$  & $262{,}144$ (overwrite)        & \texttt{545d1306b0e6...} & \textbf{FAIL} \\
+\bottomrule
+\end{tabularx}
+\caption{Experiment 5 deterministic sequence-number space boundary confirmation across 38 runs.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{exp5_seqnum_limits.png}
+\caption{Experiment 5: SHA-256 integrity pass/fail boundary across window sizes $W$ for $k \in \{3, 4\}$.}
+\end{figure}
+
+\subsection{Anatomy of the Two Failure Modes}
+\begin{itemize}
+  \item \textbf{Go-Back-N Wrap-Around Duplication (\texttt{GBN\_k3\_W8}, \texttt{GBN\_k4\_W16}):} At $W = 2^k$, after packets \texttt{0..2\^{}k-1} are written to disk, \texttt{exp\_seq} wraps around to $(0 + 2^k) \bmod 2^k = 0$. Because all $2^k$ initial ACKs were dropped, the sender retransmits old \texttt{seq 0..2\^{}k-1}, which the receiver mistakes for the \emph{next} window (packets $2^k \dots 2^{k+1}-1$) and appends a second time---inflating \texttt{received.bin} by $2^k \times 1024\text{ B}$ ($+8\text{ KiB}$ at $k=3$, $+16\text{ KiB}$ at $k=4$). For any $W \le 2^k - 1$, \texttt{exp\_seq} stops at $W \not\equiv 0 \pmod{2^k}$, so retransmitted \texttt{seq 0..W-1} are cleanly rejected as \texttt{RECV\_DUP}.
+  \item \textbf{Selective Repeat Silent Slot Aliasing (\texttt{SR\_k3\_W5}, \texttt{SR\_k4\_W9}):} At $W = 2^{k-1} + 1$, after packets \texttt{0..W-1} are delivered ($\text{\texttt{exp\_seq}} = W$), the receiver's forward window $[W, (2W - 1) \bmod 2^k]$ wraps around to include \textbf{\texttt{seq 0}} ($\mathrm{offset}(0, 5) = 3 < 5$ for $k=3$; $\mathrm{offset}(0, 9) = 7 < 9$ for $k=4$). When the sender retransmits unacknowledged chunk \#0 (\texttt{seq 0}), the receiver stores old chunk \#0 into the buffer slot reserved for future chunk \#$2^k$ (\texttt{seq 0}), and later rejects the genuine chunk \#$2^k$ as a duplicate---producing a silently corrupted $262{,}144$-byte file with a mismatched SHA-256.
+\end{itemize}
+
+\section{Failure Conditions \& Design Limitations}
+
+\begin{enumerate}
+  \item \textbf{Sequence-Number Wrap-Around ($W > W_{\max}$):} Configuring $W > 2^k - 1$ (\texttt{GBN}) or $W > 2^{k-1}$ (\texttt{SR}) causes undetected sequence-number aliasing under ACK loss or delayed duplicates. Production deployments must enforce $W \le W_{\max}(k)$.
+  \item \textbf{Severe Consecutive Loss \& \texttt{FIN} Termination Ambiguity:} If consecutive losses on a single packet exceed \texttt{--max-retries} ($25$ in automated runs), the sender aborts with a non-zero exit code. Similarly, if every \texttt{ACK(FIN)} is lost across the receiver's post-\texttt{FIN} \texttt{--linger} window ($2.0\text{ s}$), the receiver closes cleanly with an intact file while the sender eventually exhausts \texttt{FIN} retries and emits a \texttt{WARNING}.
+  \item \textbf{CRC-32 Error-Detection Bound:} IEEE 802.3 CRC-32 detects $100\%$ of single-bit, two-bit, odd-weight, and $\le 32$-bit burst errors, whereas multi-bit random corruption carries a theoretical $2^{-32} \approx 2.3 \times 10^{-10}$ undetected collision probability per frame, mitigated end-to-end by SHA-256 verification.
+  \item \textbf{Zero-Jitter \texttt{RTTVAR} Collapse:} Computing $\mathrm{RTO} = \mathrm{clamp}(\mathrm{SRTT} + 4\,\mathrm{RTTVAR},\allowbreak \mathrm{RTO}_{\min},\allowbreak \mathrm{RTO}_{\max})$ without a separate clock-granularity floor $G$ ($\max(G, 4\,\mathrm{RTTVAR})$) allows \texttt{RTTVAR} to converge below $0.2\text{ ms}$ on strictly zero-jitter links when $\mathrm{SRTT} > \mathrm{RTO}_{\min}$ (e.g., $W = 32$, $\mathrm{SRTT} \approx 254\text{ ms}$), making \texttt{RTO} sensitive to ${\sim}1\text{--}2\text{ ms}$ OS scheduling spikes ($1$ isolated timeout in \texttt{exp1/SR\_W32\_k7}).
+  \item \textbf{Loopback \& Path Length Assumptions:} Headers use native host byte order on \texttt{127.0.0.1} (cross-architecture deployment would add \texttt{htonl}/\texttt{ntohl}), and endpoint CLI filename buffers use \texttt{char[100]}, mitigated by short relative paths in \texttt{run\_one.sh}.
+\end{enumerate}
+
+\section{Division of Work \& AI Use Statement}
+
+\subsection{Division of Work}
+
+Both team members (\textbf{Abdulvahab Burro -- \texttt{150250042}} and \textbf{Ahmet Yasir G\"{o}ktepe -- \texttt{150220036}}) collaborated on shared contracts (packet header, port map, CSV log schemas, metric definitions) and cross-reviewed each other's modules:
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{L{4.0cm} L{2.8cm} L{2.8cm} Y}
+\toprule
+\textbf{Area / Deliverable} & \textbf{Primary Owner} & \textbf{Reviewer} & \textbf{Summary of Contributions} \\
+\midrule
+Binary packet format, CLI \& socket helpers (\texttt{packet.h}, \texttt{utilities.[ch]}, \texttt{*\_config.[ch]}, \texttt{*\_helpers.[ch]}) &
+Abdulvahab Burro (\texttt{150250042}) &
+Ahmet Yasir G\"{o}ktepe (\texttt{150220036}) &
+Packed 11-byte header, RFC 6298 RTO estimator, socket timeout/linger helpers. \\
+\addlinespace[3pt]
+ARQ Senders \& Receivers (\texttt{SW\_*}, \texttt{GBN\_*}, \texttt{SR\_*}, \texttt{sender.c}, \texttt{receiver.c}) &
+Abdulvahab Burro (\texttt{150250042}) &
+Ahmet Yasir G\"{o}ktepe (\texttt{150220036}) &
+Stop-and-Wait, Go-Back-N, Selective Repeat state machines, reorder buffer, integration tests, joint SR deadline fix. \\
+\addlinespace[3pt]
+IEEE 802.3 CRC-32 \& CSV Logger (\texttt{crc32.[ch]}, \texttt{logger.[ch]}, \texttt{test\_crc32.c}) &
+Ahmet Yasir G\"{o}ktepe (\texttt{150220036}) &
+Abdulvahab Burro (\texttt{150250042}) &
+Custom table-driven CRC-32 (\texttt{0xCBF43926}) and microsecond monotonic endpoint/emulator CSV loggers. \\
+\addlinespace[3pt]
+Full-Duplex Impairment Emulator (\texttt{emulator\_folder/*}, \texttt{test\_emulator\_unit.c}) &
+Ahmet Yasir G\"{o}ktepe (\texttt{150220036}) &
+Abdulvahab Burro (\texttt{150250042}) &
+12-stream \texttt{xoshiro256**} PRNG, \texttt{.scn} parser \& per-packet actions, min-heap event queue, $L/R$ FIFO link, order-preserving jitter, all impairments, \texttt{pselect} loop. \\
+\addlinespace[3pt]
+Scenarios, Automation, Metrics, Theory \& Plots (\texttt{scenarios/*}, \texttt{scripts/*}, \texttt{README.md}) &
+Ahmet Yasir G\"{o}ktepe (\texttt{150220036}) &
+Abdulvahab Burro (\texttt{150250042}) &
+18 \texttt{.scn} scenarios (incl.\ deterministic Exp 5), \texttt{run\_one.sh}, 84-run \texttt{run\_experiments.sh}, \texttt{logparse.py}, \texttt{metrics.py}, \texttt{theory.py}, \texttt{plots.py}. \\
+\addlinespace[3pt]
+Protocol Specification \& Technical Report (\texttt{docs/*}) &
+A.\ Burro \& A.\ Y.\ G\"{o}ktepe &
+A.\ Burro \& A.\ Y.\ G\"{o}ktepe &
+State-machine specification, mathematical derivations, full 84-run $256\text{ KiB}$ execution, analysis, and LaTeX documentation. \\
+\bottomrule
+\end{tabularx}
+\caption{Team division of work and cross-review responsibilities.}
+\end{table}
+
+\subsection{AI Use Statement}
+
+In accordance with Section 5 of the assignment specification, AI coding assistants (\textbf{ChatGPT} and \textbf{Google Gemini / Antigravity}) were used during development for debugging edge cases (such as \texttt{pselect}/timer deadline interactions, \texttt{-Wsign-compare} warnings, and Selective Repeat queue-buildup deadline adaptation), reviewing RFC 6298 / ARQ edge cases, assisting with Python \texttt{matplotlib} plotting boilerplate, and formatting LaTeX tables and TikZ diagrams. All C protocol/emulator implementations, mathematical derivations, scenario designs, experimental runs, and SHA-256 verifications were inspected, executed, and validated end-to-end by both team members, who take full responsibility for the correctness, reproducibility, and originality of the submission.
+
+\section{Appendix: Reproducibility Guide \& Raw Summary}
+
+Every run directory (\texttt{runs/exp1/*} .. \texttt{runs/exp5/*}) archives its exact \texttt{params.json}, \texttt{scenario.scn}, \texttt{sender.csv}, \texttt{receiver.csv}, \texttt{emulator.csv}, \texttt{sha256.json}, and \texttt{metrics.json}.
+
+\subsection{Clean Build, Unit Tests \& Experiment Reproduction}
+
+\begin{verbatim}
+# Clean build + CRC-32, emulator unit tests, and 28 ARQ integration tests
+make clean && make check
+
+# Re-execute all 84 runs across Experiments 1-5 (seeds 101..505)
+./scripts/run_experiments.sh all
+
+# Recompute summary tables and all 6 300-DPI PNG figures from CSV logs
+python3 scripts/analysis/plots.py runs --out-dir runs/plots
+
+# Print analytical values for Experiments 1, 2, 3, and 5
+python3 scripts/analysis/theory.py
+\end{verbatim}
+
+\subsection{Deterministic Seed Verification}
+
+Re-running \texttt{exp2/SR\_loss5} (\texttt{seed = 202}) and \texttt{exp5/GBN\_k3\_W8} (\texttt{seed = 505}) independently produced \textbf{$100\%$ identical emulator impairment event sequences} ($15/15$ identical \texttt{DROP\_LOSS} packet/sequence decisions in \texttt{SR\_loss5} and $8/8$ identical \texttt{ACTION\_DROP} decisions in \texttt{GBN\_k3\_W8}, reproducing the exact same corrupted $270{,}336$-byte SHA-256 \texttt{8a56bfaba66a...}).
+
+\subsection{Complete 84-Run Raw Metrics Summary}
+\label{sec:raw84}
+
+{\scriptsize\setlength{\tabcolsep}{2.7pt}
+\begin{longtable}{l l l r r r r r r r r r l}
+\toprule
+\textbf{Exp} & \textbf{Run ID} & \textbf{Protocol} & $W$ & $k$ & \textbf{Seed} & \textbf{Time (s)} & \textbf{Goodput} & \textbf{Retr.\ \%} & \textbf{Util.\ \%} & \textbf{RTT (ms)} & \textbf{TOs} & \textbf{SHA-256} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Exp} & \textbf{Run ID} & \textbf{Protocol} & $W$ & $k$ & \textbf{Seed} & \textbf{Time (s)} & \textbf{Goodput} & \textbf{Retr.\ \%} & \textbf{Util.\ \%} & \textbf{RTT (ms)} & \textbf{TOs} & \textbf{SHA-256} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{13}{r}{\emph{Continued on next page}} \\
+\endfoot
+\bottomrule
+\caption{Complete raw metrics across all 84 experimental runs (Goodput in kbit/s, Mean RTT in ms).}
+\endlastfoot
+\texttt{exp1} & \texttt{SW\_W1\_k7} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 101 & 12.5370 & 167.28 & 0.00 & 16.91 & 48.92 & 0 & MATCH \\
+\texttt{exp1} & \texttt{GBN\_W1\_k7} & \texttt{GO\_BACK\_N} & 1 & 7 & 101 & 12.5224 & 167.47 & 0.00 & 16.93 & 48.86 & 0 & MATCH \\
+\texttt{exp1} & \texttt{GBN\_W2\_k7} & \texttt{GO\_BACK\_N} & 2 & 7 & 101 & 6.2733 & 334.30 & 0.00 & 33.79 & 48.92 & 0 & MATCH \\
+\texttt{exp1} & \texttt{GBN\_W4\_k7} & \texttt{GO\_BACK\_N} & 4 & 7 & 101 & 3.1544 & 664.83 & 0.00 & 67.20 & 49.03 & 0 & MATCH \\
+\texttt{exp1} & \texttt{GBN\_W8\_k7} & \texttt{GO\_BACK\_N} & 8 & 7 & 101 & 2.1607 & 970.60 & 0.00 & 98.10 & 66.56 & 0 & MATCH \\
+\texttt{exp1} & \texttt{GBN\_W16\_k7} & \texttt{GO\_BACK\_N} & 16 & 7 & 101 & 2.1606 & 970.64 & 0.00 & 98.11 & 131.12 & 0 & MATCH \\
+\texttt{exp1} & \texttt{GBN\_W32\_k7} & \texttt{GO\_BACK\_N} & 32 & 7 & 101 & 2.1605 & 970.69 & 0.00 & 98.11 & 253.99 & 0 & MATCH \\
+\texttt{exp1} & \texttt{SR\_W1\_k7} & \texttt{SELECTIVE} & 1 & 7 & 101 & 12.5706 & 166.83 & 0.00 & 16.86 & 49.05 & 0 & MATCH \\
+\texttt{exp1} & \texttt{SR\_W2\_k7} & \texttt{SELECTIVE} & 2 & 7 & 101 & 6.2910 & 333.36 & 0.00 & 33.69 & 49.06 & 0 & MATCH \\
+\texttt{exp1} & \texttt{SR\_W4\_k7} & \texttt{SELECTIVE} & 4 & 7 & 101 & 3.1673 & 662.12 & 0.00 & 66.92 & 49.22 & 0 & MATCH \\
+\texttt{exp1} & \texttt{SR\_W8\_k7} & \texttt{SELECTIVE} & 8 & 7 & 101 & 2.1604 & 970.73 & 0.00 & 98.12 & 66.55 & 0 & MATCH \\
+\texttt{exp1} & \texttt{SR\_W16\_k7} & \texttt{SELECTIVE} & 16 & 7 & 101 & 2.1605 & 970.66 & 0.00 & 98.11 & 131.10 & 0 & MATCH \\
+\texttt{exp1} & \texttt{SR\_W32\_k7} & \texttt{SELECTIVE} & 32 & 7 & 101 & 2.1687 & 967.00 & 0.39 & 97.74 & 254.96 & 1 & MATCH \\
+\texttt{exp2} & \texttt{SW\_loss0} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 202 & 12.5709 & 166.83 & 0.00 & 16.86 & 49.06 & 0 & MATCH \\
+\texttt{exp2} & \texttt{SW\_loss5} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 202 & 14.2220 & 147.46 & 5.54 & 14.90 & 48.95 & 15 & MATCH \\
+\texttt{exp2} & \texttt{SW\_loss10} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 202 & 15.6055 & 134.39 & 9.54 & 13.58 & 49.02 & 27 & MATCH \\
+\texttt{exp2} & \texttt{GBN\_loss0} & \texttt{GO\_BACK\_N} & 16 & 7 & 202 & 2.1605 & 970.68 & 0.00 & 98.11 & 131.10 & 0 & MATCH \\
+\texttt{exp2} & \texttt{GBN\_loss5} & \texttt{GO\_BACK\_N} & 16 & 7 & 202 & 12.5596 & 166.98 & 42.86 & 16.88 & 129.77 & 13 & MATCH \\
+\texttt{exp2} & \texttt{GBN\_loss10} & \texttt{GO\_BACK\_N} & 16 & 7 & 202 & 106.0331 & 19.78 & 62.57 & 2.00 & 116.98 & 28 & MATCH \\
+\texttt{exp2} & \texttt{SR\_loss0} & \texttt{SELECTIVE} & 16 & 7 & 202 & 2.1603 & 970.76 & 0.00 & 98.12 & 131.09 & 0 & MATCH \\
+\texttt{exp2} & \texttt{SR\_loss5} & \texttt{SELECTIVE} & 16 & 7 & 202 & 4.3809 & 478.71 & 5.54 & 48.38 & 111.79 & 15 & MATCH \\
+\texttt{exp2} & \texttt{SR\_loss10} & \texttt{SELECTIVE} & 16 & 7 & 202 & 7.5162 & 279.02 & 9.54 & 28.20 & 101.89 & 27 & MATCH \\
+\texttt{exp3} & \texttt{SW\_W1\_d20} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 303 & 12.5581 & 167.00 & 0.00 & 16.88 & 49.00 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SW\_W1\_d50} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 303 & 27.9399 & 75.06 & 0.00 & 7.59 & 109.08 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SW\_W1\_d100} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 303 & 53.6006 & 39.13 & 0.00 & 3.96 & 209.31 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SW\_W1\_d200} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 303 & 104.9016 & 19.99 & 0.00 & 2.02 & 409.68 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W16\_d20} & \texttt{SELECTIVE} & 16 & 7 & 303 & 2.1616 & 970.20 & 0.00 & 98.06 & 131.09 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W16\_d50} & \texttt{SELECTIVE} & 16 & 7 & 303 & 2.2232 & 943.29 & 0.00 & 95.34 & 134.83 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W16\_d100} & \texttt{SELECTIVE} & 16 & 7 & 303 & 3.6148 & 580.16 & 0.00 & 58.64 & 218.77 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W16\_d200} & \texttt{SELECTIVE} & 16 & 7 & 303 & 6.9692 & 300.92 & 0.00 & 30.41 & 424.54 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W64\_d20} & \texttt{SELECTIVE} & 64 & 7 & 303 & 2.1615 & 970.24 & 0.00 & 98.07 & 475.01 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W64\_d50} & \texttt{SELECTIVE} & 64 & 7 & 303 & 2.2231 & 943.36 & 0.00 & 95.35 & 489.99 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W64\_d100} & \texttt{SELECTIVE} & 64 & 7 & 303 & 2.3259 & 901.65 & 0.00 & 91.13 & 515.37 & 0 & MATCH \\
+\texttt{exp3} & \texttt{SR\_W64\_d200} & \texttt{SELECTIVE} & 64 & 7 & 303 & 2.5368 & 826.71 & 0.00 & 83.56 & 566.75 & 0 & MATCH \\
+\texttt{exp4} & \texttt{SW\_ackloss5} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 404 & 14.3036 & 146.62 & 5.88 & 14.82 & 48.91 & 16 & MATCH \\
+\texttt{exp4} & \texttt{SW\_corrupt5} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 404 & 15.6272 & 134.20 & 7.58 & 13.56 & 48.98 & 21 & MATCH \\
+\texttt{exp4} & \texttt{SW\_duplicate5} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 404 & 12.5513 & 167.09 & 0.00 & 16.89 & 48.98 & 0 & MATCH \\
+\texttt{exp4} & \texttt{SW\_reorder5} & \texttt{STOP\_AND\_WAIT} & 1 & 7 & 404 & 14.1526 & 148.18 & 0.00 & 14.98 & 55.21 & 0 & MATCH \\
+\texttt{exp4} & \texttt{GBN\_ackloss5} & \texttt{GO\_BACK\_N} & 16 & 7 & 404 & 2.1603 & 970.78 & 0.00 & 98.12 & 130.40 & 0 & MATCH \\
+\texttt{exp4} & \texttt{GBN\_corrupt5} & \texttt{GO\_BACK\_N} & 16 & 7 & 404 & 6.1118 & 343.13 & 38.90 & 34.68 & 128.84 & 12 & MATCH \\
+\texttt{exp4} & \texttt{GBN\_duplicate5} & \texttt{GO\_BACK\_N} & 16 & 7 & 404 & 2.1602 & 970.81 & 0.00 & 98.12 & 131.09 & 0 & MATCH \\
+\texttt{exp4} & \texttt{GBN\_reorder5} & \texttt{GO\_BACK\_N} & 16 & 7 & 404 & 38.6628 & 54.24 & 48.39 & 5.48 & 128.57 & 15 & MATCH \\
+\texttt{exp4} & \texttt{SR\_ackloss5} & \texttt{SELECTIVE} & 16 & 7 & 404 & 5.1666 & 405.91 & 5.88 & 41.03 & 117.95 & 16 & MATCH \\
+\texttt{exp4} & \texttt{SR\_corrupt5} & \texttt{SELECTIVE} & 16 & 7 & 404 & 6.1321 & 341.99 & 7.58 & 34.57 & 114.92 & 21 & MATCH \\
+\texttt{exp4} & \texttt{SR\_duplicate5} & \texttt{SELECTIVE} & 16 & 7 & 404 & 2.1605 & 970.66 & 0.00 & 98.11 & 131.10 & 0 & MATCH \\
+\texttt{exp4} & \texttt{SR\_reorder5} & \texttt{SELECTIVE} & 16 & 7 & 404 & 2.1604 & 970.72 & 0.00 & 98.11 & 131.12 & 0 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W1} & \texttt{GO\_BACK\_N} & 1 & 3 & 505 & 68.9020 & 30.44 & 3.03 & 3.08 & 48.99 & 8 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W2} & \texttt{GO\_BACK\_N} & 2 & 3 & 505 & 21.7172 & 96.57 & 3.03 & 9.76 & 49.12 & 4 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W3} & \texttt{GO\_BACK\_N} & 3 & 3 & 505 & 7.3378 & 285.80 & 2.29 & 28.89 & 49.20 & 2 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W4} & \texttt{GO\_BACK\_N} & 4 & 3 & 505 & 6.2746 & 334.23 & 3.03 & 33.78 & 49.18 & 2 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W5} & \texttt{GO\_BACK\_N} & 5 & 3 & 505 & 3.5977 & 582.92 & 1.92 & 58.92 & 49.49 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W6} & \texttt{GO\_BACK\_N} & 6 & 3 & 505 & 3.2369 & 647.89 & 2.29 & 65.48 & 50.39 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W7} & \texttt{GO\_BACK\_N} & 7 & 3 & 505 & 3.1733 & 660.88 & 2.66 & 66.80 & 58.57 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k3\_W8} & \texttt{GO\_BACK\_N} & 8 & 3 & 505 & 3.1893 & 657.56 & 3.03 & 66.46 & 66.19 & 1 & \textbf{FAIL} \\
+\texttt{exp5} & \texttt{GBN\_k4\_W1} & \texttt{GO\_BACK\_N} & 1 & 4 & 505 & 150.0542 & 13.98 & 5.88 & 1.41 & 49.00 & 16 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W2} & \texttt{GO\_BACK\_N} & 2 & 4 & 505 & 62.3744 & 33.62 & 5.88 & 3.40 & 49.11 & 8 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W3} & \texttt{GO\_BACK\_N} & 3 & 4 & 505 & 29.9673 & 69.98 & 5.54 & 7.07 & 49.20 & 5 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W4} & \texttt{GO\_BACK\_N} & 4 & 4 & 505 & 18.6419 & 112.50 & 5.88 & 11.37 & 49.36 & 4 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W5} & \texttt{GO\_BACK\_N} & 5 & 4 & 505 & 9.7213 & 215.73 & 5.54 & 21.80 & 49.55 & 3 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W6} & \texttt{GO\_BACK\_N} & 6 & 4 & 505 & 5.3098 & 394.96 & 4.48 & 39.92 & 50.39 & 2 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W7} & \texttt{GO\_BACK\_N} & 7 & 4 & 505 & 5.2696 & 397.98 & 5.18 & 40.23 & 58.71 & 2 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W8} & \texttt{GO\_BACK\_N} & 8 & 4 & 505 & 5.2117 & 402.39 & 5.88 & 40.67 & 67.14 & 2 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W9} & \texttt{GO\_BACK\_N} & 9 & 4 & 505 & 3.2192 & 651.44 & 3.40 & 65.84 & 75.23 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W10} & \texttt{GO\_BACK\_N} & 10 & 4 & 505 & 3.2152 & 652.25 & 3.76 & 65.93 & 83.70 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W11} & \texttt{GO\_BACK\_N} & 11 & 4 & 505 & 3.2006 & 655.25 & 4.12 & 66.23 & 92.05 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W12} & \texttt{GO\_BACK\_N} & 12 & 4 & 505 & 3.1789 & 659.70 & 4.48 & 66.68 & 101.03 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W13} & \texttt{GO\_BACK\_N} & 13 & 4 & 505 & 3.1927 & 656.87 & 4.83 & 66.39 & 109.95 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W14} & \texttt{GO\_BACK\_N} & 14 & 4 & 505 & 3.1864 & 658.15 & 5.18 & 66.52 & 118.85 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W15} & \texttt{GO\_BACK\_N} & 15 & 4 & 505 & 3.1862 & 658.21 & 5.54 & 66.53 & 127.70 & 1 & MATCH \\
+\texttt{exp5} & \texttt{GBN\_k4\_W16} & \texttt{GO\_BACK\_N} & 16 & 4 & 505 & 3.1756 & 660.40 & 5.88 & 66.75 & 132.41 & 1 & \textbf{FAIL} \\
+\texttt{exp5} & \texttt{SR\_k3\_W1} & \texttt{SELECTIVE} & 1 & 3 & 505 & 13.5413 & 154.87 & 0.39 & 15.65 & 48.83 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k3\_W2} & \texttt{SELECTIVE} & 2 & 3 & 505 & 7.3218 & 286.43 & 0.39 & 28.95 & 48.92 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k3\_W3} & \texttt{SELECTIVE} & 3 & 3 & 505 & 5.2699 & 397.95 & 0.39 & 40.22 & 49.17 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k3\_W4} & \texttt{SELECTIVE} & 4 & 3 & 505 & 4.1635 & 503.70 & 0.39 & 50.91 & 49.19 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k3\_W5} & \texttt{SELECTIVE} & 5 & 3 & 505 & 3.5964 & 583.12 & 0.39 & 58.94 & 49.58 & 1 & \textbf{FAIL} \\
+\texttt{exp5} & \texttt{SR\_k4\_W1} & \texttt{SELECTIVE} & 1 & 4 & 505 & 13.5828 & 154.40 & 0.39 & 15.61 & 48.87 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W2} & \texttt{SELECTIVE} & 2 & 4 & 505 & 7.3408 & 285.69 & 0.39 & 28.88 & 49.02 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W3} & \texttt{SELECTIVE} & 3 & 4 & 505 & 5.2584 & 398.82 & 0.39 & 40.31 & 49.15 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W4} & \texttt{SELECTIVE} & 4 & 4 & 505 & 4.1822 & 501.45 & 0.39 & 50.68 & 49.34 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W5} & \texttt{SELECTIVE} & 5 & 4 & 505 & 3.5989 & 582.71 & 0.39 & 58.90 & 49.68 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W6} & \texttt{SELECTIVE} & 6 & 4 & 505 & 3.1880 & 657.83 & 0.39 & 66.49 & 50.57 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W7} & \texttt{SELECTIVE} & 7 & 4 & 505 & 3.1765 & 660.22 & 0.39 & 66.73 & 58.81 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W8} & \texttt{SELECTIVE} & 8 & 4 & 505 & 3.1827 & 658.92 & 0.39 & 66.60 & 66.97 & 1 & MATCH \\
+\texttt{exp5} & \texttt{SR\_k4\_W9} & \texttt{SELECTIVE} & 9 & 4 & 505 & 3.1878 & 657.86 & 0.39 & 66.49 & 75.10 & 1 & \textbf{FAIL} \\
+\end{longtable}
+}
+
+\end{document}

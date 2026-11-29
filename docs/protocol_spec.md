@@ -78,16 +78,14 @@ Both endpoints accept runtime bit width $k \in [3, 8]$, defining modulus $M = 2^
 * **Receiver (`receiver_folder/SW_receiver.c`):** Maintains `exp_seq`. Valid `DATA_PACKET` with `seq == exp_seq` is written to disk, `exp_seq` advances `(exp_seq + 1) mod 2^k`, and `ACK(seq)` is sent. Any other valid `DATA_PACKET` is logged as `EV_REVC_DUP` and re-acknowledged with `ACK(seq)` so lost ACKs never deadlock the sender. Upon `FIN_PACKET` with `seq == exp_seq`, receiver sends `ACK(fin_seq)` and enters `linger_and_reack__fin()` for `linger_duration` seconds.
 
 ```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> ReadChunk
-    ReadChunk --> WaitACK_Data : fread > 0 / send DATA(seq), start timer
-    ReadChunk --> WaitACK_FIN : EOF / send FIN(seq), start timer
-    WaitACK_Data --> WaitACK_Data : corrupt or stale ACK (ignore)
-    WaitACK_Data --> WaitACK_Data : timeout / RTO *= 2, resend DATA(seq)
-    WaitACK_Data --> ReadChunk : valid ACK(seq) / update RTT (if !retrans), seq = (seq+1) mod 2^k
-    WaitACK_FIN --> WaitACK_FIN : timeout / RTO *= 2, resend FIN(seq)
-    WaitACK_FIN --> [*] : valid ACK(seq) or retries > max_retries
+flowchart LR
+    Start((" ")) --> ReadChunk["ReadChunk"]
+    ReadChunk -- "fread > 0 / send DATA(seq), start timer" --> WaitData["WaitACK_Data"]
+    ReadChunk -- "EOF / send FIN(seq), start timer" --> WaitFIN["WaitACK_FIN"]
+    WaitData -- "valid ACK(seq) / update RTT (if !retrans),<br/>seq = (seq+1) mod 2^k" --> ReadChunk
+    WaitData -- "• corrupt or stale ACK -> ignore<br/>• timeout -> RTO *= 2, resend DATA(seq)" --> WaitData
+    WaitFIN -- "timeout / RTO *= 2, resend FIN(seq)" --> WaitFIN
+    WaitFIN -- "valid ACK(seq) or retries > max_retries" --> Done(((" ")))
 ```
 
 ### 4.2 Go-Back-N (`GO_BACK_N`, Cumulative ACK, $1 \le W \le 2^k - 1$)
@@ -101,14 +99,12 @@ stateDiagram-v2
   * Any out-of-order or duplicate packet (`seq_num != exp_seq`) is discarded (`EV_REVC_DUP`); if `got_any == true`, receiver re-sends cumulative `ACK((exp_seq - 1 + M) mod M)` (the last contiguous in-order sequence number). Suppressing duplicate ACKs when `got_any == false` prevents falsely acknowledging sequence `2^k - 1` when packet `0` is lost!
 
 ```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> FillWindow
-    FillWindow --> WaitEvent : window < W & !EOF -> send DATA/FIN(next_seq), start timer if first
-    WaitEvent --> FillWindow : ACK(a) in window / slide base to a+1, update RTT (if !retrans), restart timer
-    WaitEvent --> WaitEvent : corrupt ACK or stale ACK (a outside window) / ignore
-    WaitEvent --> WaitEvent : timer >= RTO / RTO *= 2, mark & resend all [base..next-1], restart timer
-    FillWindow --> [*] : EOF sent & elements_in_window == 0
+flowchart LR
+    Start((" ")) --> Fill["FillWindow"]
+    Fill -- "window < W & !EOF /<br/>send DATA/FIN(next_seq), start timer if base" --> Wait["WaitEvent"]
+    Wait -- "ACK(a) in window / slide base to (a+1) mod 2^k,<br/>update RTT (if !retrans), restart timer" --> Fill
+    Wait -- "• corrupt or stale ACK -> ignore<br/>• timer >= RTO -> RTO *= 2, mark & resend [base..next-1]" --> Wait
+    Fill -- "EOF sent & elements_in_window == 0" --> Done(((" ")))
 ```
 
 ### 4.3 Selective Repeat (`SELECTIVE`, Individual ACK, $1 \le W \le 2^{k-1}$)
@@ -126,15 +122,21 @@ stateDiagram-v2
   * **Post-FIN Linger (`sr_linger`):** After `FIN_PACKET` is delivered in order, receiver listens for `linger_duration` seconds and individually re-ACKs any valid duplicate `DATA` or `FIN` packet that arrives.
 
 ```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> ActiveReceive
-    ActiveReceive --> ActiveReceive : CRC fail / log RECV_CORRUPT, drop
-    ActiveReceive --> ActiveReceive : offset < W (new or buffered) / store slot, send ACK(seq), flush contiguous DATA
-    ActiveReceive --> Linger : contiguous flush reaches FIN / fflush(file)
-    ActiveReceive --> ActiveReceive : 1 <= back <= W (old delivered) / log RECV_DUP, re-send ACK(seq)
-    Linger --> Linger : valid DATA or FIN arrives / re-send ACK(seq)
-    Linger --> [*] : linger timeout expires cleanly
+flowchart LR
+    Start((" ")) --> FillSR["FillWindow (Sender)"]
+    FillSR -- "slots < W & !EOF /<br/>send DATA/FIN(seq), deadline = now + RTO" --> PollSR["WaitAnyACK / EarliestDeadline"]
+    PollSR -- "ACK(s) in window & head contiguous /<br/>mark acked, update RTT (if !retrans), slide base" --> FillSR
+    PollSR -- "• non-base ACK(s) -> mark slot acked<br/>• slot deadline <= now -> RTO *= 2, resend expired slot(s)" --> PollSR
+    FillSR -- "EOF sent & all slots acked" --> DoneSR(((" ")))
+```
+
+```mermaid
+flowchart LR
+    StartR((" ")) --> Active["ActiveReceive (Receiver)"]
+    Active -- "• CRC fail -> log RECV_CORRUPT, drop<br/>• offset < W -> store slot, ACK(seq), flush contiguous<br/>• 1 <= back <= W -> log RECV_DUP, re-send ACK(seq)" --> Active
+    Active -- "contiguous flush reaches FIN /<br/>ACK(fin), fflush(file)" --> Linger["Linger (sr_linger)"]
+    Linger -- "valid duplicate DATA or FIN /<br/>re-send individual ACK(seq)" --> Linger
+    Linger -- "linger_duration expires" --> DoneR(((" ")))
 ```
 
 ---

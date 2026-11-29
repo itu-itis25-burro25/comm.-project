@@ -1,0 +1,389 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,fit}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black,citecolor=blue!60!black]{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\emergencystretch=2.5em
+\setlist[itemize]{topsep=3pt,itemsep=2pt,leftmargin=18pt}
+\setlist[enumerate]{topsep=3pt,itemsep=3pt,leftmargin=20pt}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small BLG 337E -- Principles of Computer Communications}
+\fancyhead[R]{\small Protocol Specification}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\tikzset{
+  fsmstate/.style={
+    rectangle,
+    rounded corners=4pt,
+    draw=black!75,
+    thick,
+    fill=blue!4,
+    minimum height=0.9cm,
+    minimum width=2.5cm,
+    align=center,
+    font=\small\sffamily\bfseries,
+    inner sep=5pt
+  },
+  fsminit/.style={
+    circle,
+    fill=black!80,
+    inner sep=2.2pt
+  },
+  fsmfinal/.style={
+    circle,
+    draw=black!80,
+    thick,
+    double,
+    double distance=1.5pt,
+    fill=white,
+    inner sep=2.5pt
+  },
+  fsmarrow/.style={
+    -{Stealth[length=2.4mm,width=1.8mm]},
+    thick,
+    draw=black!75
+  },
+  fsmlabel/.style={
+    font=\scriptsize\sffamily,
+    align=center,
+    inner sep=2.5pt
+  }
+}
+
+\title{\vspace{-0.8cm}\textbf{BLG 337E -- Principles of Computer Communications}\\[4pt]
+\Large Project 1: Reliable Data Transfer Protocol Specification}
+\author{Abdulvahab Burro (\texttt{150250042}) \quad \& \quad Ahmet Yasir G\"{o}ktepe (\texttt{150220036})\\[2pt]
+\small Department of Computer Engineering, Istanbul Technical University}
+\date{November 29, 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\section{Architectural Overview}
+
+The reliable file transfer system consists of three independent user-space POSIX C processes (\texttt{sender}, \texttt{emulator}, and \texttt{receiver}) communicating strictly via UDP datagrams over the IPv4 loopback interface (\texttt{127.0.0.1}):
+
+\begin{figure}[H]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[fsmstate, minimum width=3.3cm, fill=teal!6] (S) {Sender\\{\scriptsize\normalfont(ephemeral UDP port)}};
+  \node[fsmstate, minimum width=4.0cm, fill=orange!8, right=3.5cm of S] (E) {Full-Duplex\\Impairment Emulator};
+  \node[fsmstate, minimum width=3.3cm, fill=teal!6, right=3.5cm of E] (R) {Receiver\\{\scriptsize\normalfont(\texttt{127.0.0.1:7000})}};
+
+  \draw[fsmarrow] ([yshift=7pt]S.east) -- node[above, fsmlabel] {\texttt{DATA / FIN}\\\texttt{127.0.0.1:5000}} ([yshift=7pt]E.west);
+  \draw[fsmarrow] ([yshift=7pt]E.east) -- node[above, fsmlabel] {\texttt{DATA / FIN}\\\texttt{127.0.0.1:7000}} ([yshift=7pt]R.west);
+
+  \draw[fsmarrow] ([yshift=-7pt]R.west) -- node[below, fsmlabel] {\texttt{ACK}\\\texttt{127.0.0.1:8000}} ([yshift=-7pt]E.east);
+  \draw[fsmarrow] ([yshift=-7pt]E.west) -- node[below, fsmlabel] {\texttt{ACK}\\(Sender ephemeral port)} ([yshift=-7pt]S.east);
+\end{tikzpicture}%
+}
+\caption{Three-process loopback UDP architecture over \texttt{127.0.0.1}.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Unidirectional Data Flow:} Application payload flows exclusively from \texttt{sender} to \texttt{receiver}. The \texttt{receiver} transmits only fixed-size \texttt{ACK} control frames carrying zero payload bytes.
+  \item \textbf{Complete Endpoint Isolation:} \texttt{sender} and \texttt{receiver} never exchange packets directly in emulated runs; every forward (\texttt{S2R}) and reverse (\texttt{R2S}) datagram traverses separate, independent FIFO serialization queues, propagation-delay pipes, and probabilistic/deterministic impairment stages inside \texttt{emulator}.
+\end{itemize}
+
+\section{Binary Packet Format \& Error Detection}
+
+\subsection{Fixed-Size Binary Header (\texttt{common\_folder/packet.h})}
+
+Every UDP datagram begins with a packed 11-byte binary header (\texttt{\_\_attribute\_\_((packed))}), followed by \texttt{0..MAX\_PAYLOAD\_SIZE} (\texttt{0..1400}, baseline \texttt{1024}) payload bytes:
+
+\begin{verbatim}
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|     type      |                  seq_num                      |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  seq_num (ctd)|        payload_length         |   checksum    |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                   checksum (continued)        |  payload ...  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+\end{verbatim}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{R{1.1cm} R{1.1cm} L{1.8cm} L{2.7cm} Y}
+\toprule
+\textbf{Offset} & \textbf{Bytes} & \textbf{C Type} & \textbf{Field} & \textbf{Semantics \& Justification} \\
+\midrule
+\texttt{0} & \texttt{1} & \texttt{uint8\_t} & \texttt{type} & Frame type: \texttt{DATA\_PACKET = 0}, \texttt{ACK\_PACKET = 1}, \texttt{FIN\_PACKET = 2}. \\
+\addlinespace[3pt]
+\texttt{1} & \texttt{4} & \texttt{uint32\_t} & \texttt{seq\_num} & Sequence number (\texttt{DATA}/\texttt{FIN}) or acknowledgment number (\texttt{ACK}), reduced modulo $2^k$ ($3 \le k \le 8$). Fixed 32-bit width keeps the binary header layout invariant across all runtime $k$ values. \\
+\addlinespace[3pt]
+\texttt{5} & \texttt{2} & \texttt{uint16\_t} & \texttt{payload\_length} & Number of valid payload bytes following the header (\texttt{1..1024} for \texttt{DATA\_PACKET}, \texttt{0} for \texttt{ACK\_PACKET} and \texttt{FIN\_PACKET}). Detects truncated or padded datagrams. \\
+\addlinespace[3pt]
+\texttt{7} & \texttt{4} & \texttt{uint32\_t} & \texttt{checksum} & Custom IEEE 802.3 CRC-32 computed over the 11-byte header (with \texttt{checksum = 0}) concatenated with the \texttt{payload\_length} payload bytes. \\
+\bottomrule
+\end{tabularx}
+\caption{11-byte packed binary header specification.}
+\end{table}
+
+\subsection{Design Justifications}
+
+\begin{enumerate}
+  \item \textbf{\texttt{FIN\_PACKET} Control Type (\texttt{type = 2}):} A dedicated zero-payload \texttt{FIN\_PACKET} carrying sequence number $(s_{\text{last}} + 1) \bmod 2^k$ cleanly signals end-of-file even when the input file size is an exact integer multiple of \texttt{max\_payload} (such as the $256\text{ KiB}$ baseline $262{,}144 = 256 \times 1{,}024\text{ B}$) without overloading \texttt{DATA\_PACKET} or adding an extra flags field.
+  \item \textbf{Byte Order:} Because all three processes execute on the same Linux host over \texttt{127.0.0.1} (Assignment Section 2), fixed-width C integer fields (\texttt{uint8\_t}, \texttt{uint16\_t}, \texttt{uint32\_t}) inside a packed struct share identical native little-endian layout across \texttt{sender}, \texttt{emulator}, and \texttt{receiver}.
+  \item \textbf{Custom IEEE 802.3 CRC-32 (\texttt{common\_folder/crc32.c}):}
+  \begin{itemize}
+    \item UDP's kernel transport checksum is computed over the datagram \emph{transmitted by the emulator's socket}; any single-bit flip injected in user space by \texttt{emulator} prior to \texttt{sendto()} receives a valid UDP checksum and is invisible to the OS network stack.
+    \item Our table-driven CRC-32 uses the reflected IEEE 802.3 polynomial \texttt{0xEDB88320} (normal form \texttt{0x04C11DB7}), initial register \texttt{0xFFFFFFFF}, reflected input/output, and final XOR \texttt{0xFFFFFFFF}.
+    \item On transmission (\texttt{setCRC32\_to\_packet}), \texttt{header.checksum} is zeroed, CRC-32 is computed over all $11 + \text{\texttt{payload\_length}}$ bytes, and stored into \texttt{header.checksum}.
+    \item On reception (\texttt{isPacket\_CRC32\_valid}), structural length equality ($\text{\texttt{recv\_bytes}} == 11 + \text{\texttt{payload\_length}}$) is verified first; \texttt{header.checksum} is then saved, temporarily zeroed, and compared against the recomputed CRC-32.
+    \item Verified against the standard IEEE 802.3 check value $\text{\texttt{crc32("123456789", 9)}} = \text{\texttt{0xCBF43926}}$ and exhaustive single-bit error injection ($888/888$ single-bit flips detected in \texttt{tests/test\_crc32.c}).
+  \end{itemize}
+\end{enumerate}
+
+\section{Sequence-Number Arithmetic ($2^k$)}
+
+Both endpoints accept runtime bit width $k \in [3, 8]$, defining sequence modulus $M = 2^k \in \{8, 16, 32, 64, 128, 256\}$:
+\begin{itemize}
+  \item \textbf{Forward modular offset:} $\mathrm{offset}(a, b) = (a - b + M) \bmod M$, giving the forward distance from window base $b$ to sequence number $a$.
+  \item \textbf{Backward modular distance (Selective Repeat receiver):} $\mathrm{back}(a, b) = (b - a + M) \bmod M$, measuring how far behind \texttt{exp\_seq} ($b$) a recently delivered duplicate packet $a$ lies.
+  \item \textbf{Non-Aborting Window Warning:} When $W$ exceeds the safe sequence-space bound ($W > 2^k - 1$ for GBN, $W > 2^{k-1}$ for SR), the sender emits a diagnostic \texttt{WARNING} to \texttt{stderr} rather than exiting, allowing Experiment 5 to execute and demonstrate wrap-around aliasing.
+\end{itemize}
+
+\section{ARQ Protocol State Machines}
+
+\subsection{Stop-and-Wait (\texttt{STOP\_AND\_WAIT}, $W = 1$)}
+
+\begin{itemize}
+  \item \textbf{Sender (\texttt{sender\_folder/SW\_helpers.c}):} Transmits one \texttt{DATA\_PACKET} (or final \texttt{FIN\_PACKET}) with \texttt{seq\_num} $\in [0, 2^k - 1]$ and blocks in \texttt{wait\_for\_ack()} until either a valid \texttt{ACK\_PACKET} with $\text{\texttt{ack.seq\_num}} == \text{\texttt{seq\_num}}$ arrives or $\text{\texttt{deadline}} = \text{\texttt{send\_time}} + \text{\texttt{rto}}$ expires. Stale ACKs ($\text{\texttt{ack.seq\_num}} \neq \text{\texttt{seq\_num}}$) and corrupt ACKs are logged (\texttt{ACK\_STALE} / \texttt{ACK\_CORRUPT}) and ignored without resetting the remaining deadline.
+  \item \textbf{Receiver (\texttt{receiver\_folder/SW\_receiver.c}):} Maintains \texttt{exp\_seq}. A valid \texttt{DATA\_PACKET} with $\text{\texttt{seq}} == \text{\texttt{exp\_seq}}$ is written to disk, \texttt{exp\_seq} advances to $(\text{\texttt{exp\_seq}} + 1) \bmod 2^k$, and \texttt{ACK(seq)} is sent. Any other valid \texttt{DATA\_PACKET} is logged as \texttt{RECV\_DUP} and re-acknowledged with \texttt{ACK(seq)} so lost ACKs never deadlock the sender. Upon \texttt{FIN\_PACKET} with $\text{\texttt{seq}} == \text{\texttt{exp\_seq}}$, the receiver sends \texttt{ACK(fin\_seq)} and enters \texttt{linger\_and\_reack\_\_fin()} for \texttt{linger\_duration} seconds.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[fsminit] (init) {};
+  \node[fsmstate, right=0.8cm of init] (read) {ReadChunk};
+  \node[fsmstate, above right=0.8cm and 6.0cm of read] (wdata) {WaitACK\_Data};
+  \node[fsmstate, below right=0.8cm and 6.0cm of read] (wfin) {WaitACK\_FIN};
+  \node[fsmfinal, right=4.0cm of wfin] (done) {};
+
+  \draw[fsmarrow] (init) -- (read);
+  \draw[fsmarrow] ([yshift=5pt]read.east) -- node[above, sloped, fsmlabel] {\texttt{fread > 0} / send \texttt{DATA(seq)}, start timer} ([yshift=5pt]wdata.west);
+  \draw[fsmarrow] ([yshift=-5pt]wdata.west) -- node[below, sloped, fsmlabel] {valid \texttt{ACK(seq)} / update RTT, \texttt{seq = (seq+1) mod 2\^{}k}} ([yshift=-5pt]read.east);
+
+  \draw[fsmarrow] (read.south east) -- node[below, sloped, fsmlabel] {EOF / send \texttt{FIN(seq)}, start timer} (wfin.west);
+  \draw[fsmarrow] (wfin.east) -- node[above, fsmlabel] {valid \texttt{ACK(seq)} or\\retries $>$ \texttt{max\_retries}} (done);
+
+  \draw[fsmarrow] (wdata.east) .. controls +(1.35,0.7) and +(1.35,-0.7) ..
+    node[right, fsmlabel, align=left] {$\bullet$ corrupt/stale ACK $\rightarrow$ ignore\\$\bullet$ timeout $\rightarrow$ $\mathrm{RTO} \leftarrow 2\cdot\mathrm{RTO}$,\\~~resend \texttt{DATA(seq)}} (wdata.east);
+
+  \draw[fsmarrow] (wfin.south) .. controls +(-0.85,-0.85) and +(0.85,-0.85) ..
+    node[below, fsmlabel] {timeout / $\mathrm{RTO} \leftarrow 2\cdot\mathrm{RTO}$, resend \texttt{FIN(seq)}} (wfin.south);
+\end{tikzpicture}%
+}
+\caption{Stop-and-Wait sender finite-state machine.}
+\end{figure}
+
+\subsection{Go-Back-N (\texttt{GO\_BACK\_N}, Cumulative ACK, $1 \le W \le 2^k - 1$)}
+
+\begin{itemize}
+  \item \textbf{Sender (\texttt{sender\_folder/GBN\_sender.c}):}
+  \begin{itemize}
+    \item Maintains a circular window buffer of size $W$ spanning $[\text{\texttt{base\_seq}},\allowbreak (\text{\texttt{base\_seq}} + \text{\texttt{elements\_in\_window}} - 1) \bmod 2^k]$ and a \textbf{single retransmission timer} (\texttt{timer\_start}) tracking the oldest unacknowledged packet \texttt{base\_seq}.
+    \item \textbf{Cumulative ACK Semantics:} \texttt{ACK(ack\_seq)} is in-window iff $\text{\texttt{diff}} = (\text{\texttt{ack\_seq}} - \text{\texttt{base\_seq}} + M) \bmod M < \text{\texttt{elements\_in\_window}}$. It cumulatively acknowledges $\text{\texttt{diff}} + 1$ frames (\texttt{base\_seq..ack\_seq}), slides $\text{\texttt{base\_seq}} = (\text{\texttt{ack\_seq}} + 1) \bmod M$, updates RFC 6298 RTT/RTO from the acknowledged slot if \texttt{!retransmitted} (Karn's rule), and restarts \texttt{timer\_start} if unacknowledged frames remain.
+    \item \textbf{Timeout Action:} When $\text{\texttt{now}} \ge \text{\texttt{timer\_start}} + \text{\texttt{rto}}$, logs \texttt{TIMEOUT(base\_seq)}, doubles $\text{\texttt{rto}} = \min(2 \cdot \text{\texttt{rto}}, \text{\texttt{max\_rto}})$, marks all active window frames \texttt{retransmitted = true}, and retransmits the entire active window in sequence order.
+  \end{itemize}
+  \item \textbf{Receiver (\texttt{receiver\_folder/GBN\_receiver.c}):}
+  \begin{itemize}
+    \item Accepts \textbf{only} in-order frames ($\text{\texttt{seq\_num}} == \text{\texttt{exp\_seq}}$), writes payload immediately to disk, sends \texttt{ACK(seq\_num)}, sets \texttt{got\_any = true}, and advances $\text{\texttt{exp\_seq}} = (\text{\texttt{exp\_seq}} + 1) \bmod M$.
+    \item Any out-of-order or duplicate frame ($\text{\texttt{seq\_num}} \neq \text{\texttt{exp\_seq}}$) is discarded (\texttt{RECV\_DUP}); if \texttt{got\_any == true}, the receiver re-sends cumulative $\text{\texttt{ACK}}((\text{\texttt{exp\_seq}} - 1 + M) \bmod M)$. Suppressing duplicate ACKs while \texttt{got\_any == false} prevents falsely acknowledging sequence $2^k - 1$ when packet \texttt{0} is lost.
+  \end{itemize}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[fsminit] (init) {};
+  \node[fsmstate, right=0.8cm of init] (fill) {FillWindow};
+  \node[fsmstate, right=6.4cm of fill] (wait) {WaitEvent};
+  \node[fsmfinal, below=1.15cm of fill] (done) {};
+
+  \draw[fsmarrow] (init) -- (fill);
+  \draw[fsmarrow] ([yshift=7pt]fill.east) -- node[above, fsmlabel] {$\text{window} < W \land \neg\text{EOF}$ /\\send \texttt{DATA/FIN(next\_seq)}, start timer if base} ([yshift=7pt]wait.west);
+  \draw[fsmarrow] ([yshift=-7pt]wait.west) -- node[below, fsmlabel] {\texttt{ACK(a)} in window / slide \texttt{base} to $(a+1)\bmod 2^k$,\\update RTT (if \texttt{!retrans}), restart timer} ([yshift=-7pt]fill.east);
+  \draw[fsmarrow] (fill.south) -- node[right, fsmlabel] {~~EOF sent $\land$ \texttt{elements\_in\_window == 0}} (done);
+
+  \draw[fsmarrow] (wait.east) .. controls +(1.35,0.7) and +(1.35,-0.7) ..
+    node[right, fsmlabel, align=left] {$\bullet$ corrupt or stale ACK $\rightarrow$ ignore\\$\bullet$ $\text{timer} \ge \mathrm{RTO} \rightarrow \mathrm{RTO} \leftarrow 2\cdot\mathrm{RTO}$,\\~~mark \& resend \texttt{[base..next-1]}} (wait.east);
+\end{tikzpicture}%
+}
+\caption{Go-Back-N sender finite-state machine.}
+\end{figure}
+
+\subsection{Selective Repeat (\texttt{SELECTIVE}, Individual ACK, $1 \le W \le 2^{k-1}$)}
+
+\begin{itemize}
+  \item \textbf{Sender (\texttt{sender\_folder/SR\_sender.c}):}
+  \begin{itemize}
+    \item Maintains per-packet window slots storing \texttt{first\_send\_time}, \texttt{retransmitted}, \texttt{has\_acked}, \texttt{retries}, and an individual \texttt{deadline}.
+    \item \textbf{Selective ACK:} \texttt{ACK(ack\_seq)} with $\text{\texttt{offset}} = (\text{\texttt{ack\_seq}} - \text{\texttt{base\_seq}} + M) \bmod M < \text{\texttt{elements\_in\_window}}$ marks only that single slot \texttt{has\_acked = true}. If \texttt{!s->retransmitted}, it updates RFC 6298 \texttt{SRTT}/\texttt{RTTVAR}/\texttt{RTO} and extends un-retransmitted in-flight deadlines to $\max(\text{\texttt{deadline}}, \text{\texttt{first\_send\_time}} + \text{\texttt{rto}})$ so frames queued behind an initial window burst do not prematurely expire while \texttt{RTO} adapts upward to queuing delay.
+    \item \textbf{Window Slide:} Advances \texttt{base\_seq} past all contiguous \texttt{has\_acked == true} slots at the head of the window.
+    \item \textbf{Selective Timeout:} Computes $\text{\texttt{earliest}} = \min(\text{\texttt{s->deadline}})$ across unacknowledged slots; upon wakeup from \texttt{wait\_for\_any\_ack()}, retransmits \textbf{only} slots satisfying $\neg\text{\texttt{s->has\_acked}} \land \text{\texttt{s->deadline}} \le \text{\texttt{now}}$, doubling \texttt{rto} at most once per timeout round.
+  \end{itemize}
+  \item \textbf{Receiver (\texttt{receiver\_folder/SR\_receiver.c}):}
+  \begin{itemize}
+    \item Allocates a circular reorder buffer of $W$ slots anchored at \texttt{exp\_seq}:
+    \begin{enumerate}
+      \item \textbf{Forward Receive Window ($\mathrm{offset}(\text{\texttt{seq}}, \text{\texttt{exp\_seq}}) < W$):} Buffers a new packet in $\text{\texttt{slot}}[(\text{\texttt{base\_index}} + \text{\texttt{offset}}) \bmod W]$, sends individual \texttt{ACK(seq)}, and flushes any contiguous valid prefix starting at \texttt{exp\_seq} to disk (halting upon encountering \texttt{FIN\_PACKET}).
+      \item \textbf{Backward Re-ACK Window ($1 \le \mathrm{back}(\text{\texttt{seq}}, \text{\texttt{exp\_seq}}) \le W$):} Frame was already delivered earlier; logs \texttt{RECV\_DUP} and re-sends \texttt{ACK(seq)} so lost ACKs cannot stall the sender's window base.
+      \item \textbf{Outside Both Windows:} Silently ignored.
+    \end{enumerate}
+    \item \textbf{Post-FIN Linger (\texttt{sr\_linger}):} Once \texttt{FIN\_PACKET} is delivered in order, the receiver listens for \texttt{linger\_duration} seconds and individually re-ACKs any valid duplicate \texttt{DATA} or \texttt{FIN} packet.
+  \end{itemize}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[fsminit] (init) {};
+  \node[fsmstate, right=0.8cm of init] (fill) {FillWindow\\{\scriptsize\normalfont(SR Sender)}};
+  \node[fsmstate, right=6.3cm of fill] (poll) {WaitAnyACK /\\EarliestDeadline};
+  \node[fsmfinal, below=1.15cm of fill] (done) {};
+
+  \draw[fsmarrow] (init) -- (fill);
+  \draw[fsmarrow] ([yshift=7pt]fill.east) -- node[above, fsmlabel] {$\text{slots} < W \land \neg\text{EOF}$ /\\send \texttt{DATA/FIN(seq)}, $\text{deadline} = \text{now} + \mathrm{RTO}$} ([yshift=7pt]poll.west);
+  \draw[fsmarrow] ([yshift=-7pt]poll.west) -- node[below, fsmlabel] {\texttt{ACK(s)} in window \& head contiguous /\\mark acked, update RTT, slide \texttt{base}} ([yshift=-7pt]fill.east);
+  \draw[fsmarrow] (fill.south) -- node[right, fsmlabel] {~~EOF sent $\land$ all slots acked} (done);
+
+  \draw[fsmarrow] (poll.east) .. controls +(1.35,0.7) and +(1.35,-0.7) ..
+    node[right, fsmlabel, align=left] {$\bullet$ non-base \texttt{ACK(s)} $\rightarrow$ mark slot acked\\$\bullet$ $\text{deadline} \le \text{now} \rightarrow \mathrm{RTO} \leftarrow 2\cdot\mathrm{RTO}$,\\~~resend expired slot(s) only} (poll.east);
+\end{tikzpicture}%
+}
+\caption{Selective Repeat sender finite-state machine.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.96\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[fsminit] (init) {};
+  \node[fsmstate, right=0.8cm of init] (act) {ActiveReceive\\{\scriptsize\normalfont(SR Receiver)}};
+  \node[fsmstate, right=5.2cm of act] (ling) {Linger\\{\scriptsize\normalfont(\texttt{sr\_linger})}};
+  \node[fsmfinal, right=3.0cm of ling] (done) {};
+
+  \draw[fsmarrow] (init) -- (act);
+  \draw[fsmarrow] (act.east) -- node[above, fsmlabel] {contiguous flush reaches \texttt{FIN} /\\\texttt{ACK(fin)}, \texttt{fflush(file)}} (ling.west);
+  \draw[fsmarrow] (ling.east) -- node[above, fsmlabel] {\texttt{linger\_duration}\\expires} (done);
+
+  \draw[fsmarrow] (act.south) .. controls +(-1.2,-0.95) and +(1.2,-0.95) ..
+    node[below, fsmlabel, align=left] {$\bullet$ CRC fail $\rightarrow$ log \texttt{RECV\_CORRUPT}, drop\\$\bullet$ $\text{offset} < W \rightarrow$ store slot, \texttt{ACK(seq)}, flush contiguous\\$\bullet$ $1 \le \text{back} \le W \rightarrow$ log \texttt{RECV\_DUP}, re-send \texttt{ACK(seq)}} (act.south);
+
+  \draw[fsmarrow] (ling.south) .. controls +(-0.85,-0.85) and +(0.85,-0.85) ..
+    node[below, fsmlabel] {valid duplicate \texttt{DATA} or \texttt{FIN} / re-send \texttt{ACK(seq)}} (ling.south);
+\end{tikzpicture}%
+}
+\caption{Selective Repeat receiver finite-state machine.}
+\end{figure}
+
+\section{Receiver Behaviour Summary Table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{L{3.5cm} Y Y Y}
+\toprule
+\textbf{Incoming Datagram} & \textbf{Stop-and-Wait (\texttt{SW})} & \textbf{Go-Back-N (\texttt{GBN})} & \textbf{Selective Repeat (\texttt{SR})} \\
+\midrule
+Truncated / malformed / CRC-32 mismatch &
+Drop, log \texttt{RECV\_CORRUPT}, send nothing &
+Drop, log \texttt{RECV\_CORRUPT}, send nothing &
+Drop, log \texttt{RECV\_CORRUPT}, send nothing \\
+\addlinespace[4pt]
+In-order \texttt{DATA} ($\text{\texttt{seq}} == \text{\texttt{exp\_seq}}$) &
+Write to file, \texttt{exp\_seq++}, send \texttt{ACK(seq)} &
+Write to file, \texttt{exp\_seq++}, \texttt{got\_any=1}, send \texttt{ACK(seq)} &
+Store \& flush contiguous prefix to file, advance \texttt{exp\_seq}, send \texttt{ACK(seq)} \\
+\addlinespace[4pt]
+Out-of-order \texttt{DATA} inside $[\text{\texttt{exp\_seq}}+1 \dots \text{\texttt{exp\_seq}}+W-1]$ &
+N/A ($W=1$) &
+Discard (\texttt{RECV\_DUP}); if \texttt{got\_any}, re-send \texttt{ACK(exp\_seq-1)} &
+Buffer in slot (if new) or log \texttt{RECV\_DUP}; send individual \texttt{ACK(seq)} \\
+\addlinespace[4pt]
+Already-delivered duplicate in $[\text{\texttt{exp\_seq}}-W \dots \text{\texttt{exp\_seq}}-1]$ &
+Log \texttt{RECV\_DUP}, re-send \texttt{ACK(seq)} &
+Discard (\texttt{RECV\_DUP}); if \texttt{got\_any}, re-send \texttt{ACK(exp\_seq-1)} &
+Log \texttt{RECV\_DUP}, re-send individual \texttt{ACK(seq)} \\
+\addlinespace[4pt]
+\texttt{FIN\_PACKET} at \texttt{exp\_seq} (all prior \texttt{DATA} delivered) &
+Log \texttt{FIN\_RECV}, send \texttt{ACK(fin)}, linger \& re-ACK \texttt{FIN} &
+Log \texttt{FIN\_RECV}, send \texttt{ACK(fin)}, linger \& re-ACK \texttt{FIN} &
+Buffer \texttt{FIN}, flush prior \texttt{DATA}, deliver \texttt{FIN}, enter \texttt{sr\_linger} \\
+\addlinespace[4pt]
+\texttt{FIN\_PACKET} out-of-order ($\text{\texttt{offset}} < W$, prior \texttt{DATA} missing) &
+Ignored until $\text{\texttt{seq}} == \text{\texttt{exp\_seq}}$ &
+Discarded (\texttt{RECV\_DUP}), re-send \texttt{ACK(exp\_seq-1)} &
+Buffered in \texttt{FIN}'s slot + \texttt{ACK(fin)} sent; file stays open until missing \texttt{DATA} arrives \\
+\bottomrule
+\end{tabularx}
+\caption{Comparison of receiver actions across ARQ protocols.}
+\end{table}
+
+\section{Adaptive RTO Estimator (\texttt{common\_folder/utilities.c})}
+
+Fixed timeouts are strictly forbidden. All three ARQ senders share the \textbf{RFC 6298} estimator paired with \textbf{Karn's Rule} and \textbf{exponential backoff}:
+
+\begin{enumerate}
+  \item \textbf{Initialization (prior to first valid RTT sample):}
+  \[
+    \mathrm{RTO}_{\mathrm{init}} = 1.0\text{ s}, \qquad \mathrm{SRTT} = \text{unset}.
+  \]
+  \item \textbf{First Unambiguous Sample $M$ (\texttt{!retransmitted}):}
+  \[
+    \mathrm{SRTT} \leftarrow M, \quad
+    \mathrm{RTTVAR} \leftarrow \frac{M}{2}, \quad
+    \mathrm{RTO} \leftarrow \mathrm{clamp}\!\left(\mathrm{SRTT} + 4\,\mathrm{RTTVAR},\; \mathrm{RTO}_{\min},\; \mathrm{RTO}_{\max}\right).
+  \]
+  \item \textbf{Subsequent Unambiguous Samples $M$ ($\alpha = \frac{1}{8},\; \beta = \frac{1}{4}$):}
+  \[
+    \mathrm{RTTVAR} \leftarrow \frac{3}{4}\,\mathrm{RTTVAR} + \frac{1}{4}\,|\mathrm{SRTT} - M|, \qquad
+    \mathrm{SRTT} \leftarrow \frac{7}{8}\,\mathrm{SRTT} + \frac{1}{8}\,M,
+  \]
+  \[
+    \mathrm{RTO} \leftarrow \min\!\Big(\mathrm{RTO}_{\max},\; \max\!\big(\mathrm{RTO}_{\min},\; \mathrm{SRTT} + 4\,\mathrm{RTTVAR}\big)\Big).
+  \]
+  \item \textbf{Karn's Rule:} Every window slot carries a boolean \texttt{retransmitted} flag. Once a packet is retransmitted upon timeout, \texttt{retransmitted} is set to \texttt{true} and its subsequent \texttt{ACK} is \textbf{never} passed to \texttt{update\_RTT\_estimator()}, preventing the ambiguity between an \texttt{ACK} for the original transmission and an \texttt{ACK} for a retransmission from corrupting \texttt{SRTT}.
+  \item \textbf{Exponential Backoff \& Bounds:} Each timeout doubles $\mathrm{RTO} \leftarrow \min(2 \cdot \mathrm{RTO},\; \mathrm{RTO}_{\max})$. Automated experiments configure $\mathrm{RTO}_{\min} = 0.10\text{ s}$ and $\mathrm{RTO}_{\max} = 10.0\text{ s}$ to accommodate propagation delays from $20\text{ ms}$ to $200\text{ ms}$ plus FIFO queuing and consecutive losses without premature failure or excessive idle stalls.
+\end{enumerate}
+
+\end{document}

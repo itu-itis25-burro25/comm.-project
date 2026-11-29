@@ -5,10 +5,10 @@
   "k": 3,
   "seed": 505,
   "file_size_bytes": 262144,
-  "completion_time_us": 3173280,
-  "completion_time_s": 3.17328,
-  "goodput_Bps": 82609.79176120607,
-  "goodput_kbps": 660.8783340896485,
+  "completion_time_us": 3174903,
+  "completion_time_s": 3.174903,
+  "goodput_Bps": 82567.56190661572,
+  "goodput_kbps": 660.5404952529258,
   "new_data_packets": 256,
   "retrans_data_packets": 7,
   "new_data_bytes": 264960,
@@ -16,28 +16,28 @@
   "total_data_bytes": 272205,
   "retransmission_overhead": 0.026615969581749048,
   "link_rate_bps": 1000000.0,
-  "link_utilization": 0.6679776130691272,
+  "link_utilization": 0.6676361451042756,
   "integrity_match": true,
   "input_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
   "received_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
   "timeout_count": 1,
   "rtt_ms": {
     "count": 249,
-    "min": 49.67,
-    "mean": 58.57036947791165,
-    "max": 107.509
+    "min": 49.621,
+    "mean": 58.57020080321285,
+    "max": 107.425
   },
   "srtt_ms": {
     "count": 249,
-    "min": 56.912,
-    "mean": 58.83253815261044,
-    "max": 79.411
+    "min": 56.944,
+    "mean": 58.83204016064257,
+    "max": 79.388
   },
   "rto_ms": {
     "count": 249,
     "min": 100.0,
-    "mean": 103.45374297188755,
-    "max": 198.764
+    "mean": 103.44923694779116,
+    "max": 198.828
   },
   "receiver_event_counts": {
     "RECV_DATA": 256,
@@ -53,14 +53,14 @@
   },
   "emulator_s2r_delay_ms": {
     "count": 264,
-    "min": 28.51,
-    "mean": 38.77488257575757,
-    "max": 86.911
+    "min": 28.484,
+    "mean": 38.77140909090909,
+    "max": 86.854
   },
   "emulator_r2s_delay_ms": {
     "count": 256,
-    "min": 20.138,
-    "mean": 20.28895703125,
-    "max": 20.442
+    "min": 20.143,
+    "mean": 20.2982578125,
+    "max": 20.422
   }
 }

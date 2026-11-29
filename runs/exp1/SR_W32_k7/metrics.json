@@ -5,61 +5,60 @@
   "k": 7,
   "seed": 101,
   "file_size_bytes": 262144,
-  "completion_time_us": 2168724,
-  "completion_time_s": 2.168724,
-  "goodput_Bps": 120874.76322482713,
-  "goodput_kbps": 966.998105798617,
+  "completion_time_us": 2160639,
+  "completion_time_s": 2.160639,
+  "goodput_Bps": 121327.07037131143,
+  "goodput_kbps": 970.6165629704915,
   "new_data_packets": 256,
-  "retrans_data_packets": 1,
+  "retrans_data_packets": 0,
   "new_data_bytes": 264960,
-  "retrans_data_bytes": 1035,
-  "total_data_bytes": 265995,
-  "retransmission_overhead": 0.0038910505836575876,
+  "retrans_data_bytes": 0,
+  "total_data_bytes": 264960,
+  "retransmission_overhead": 0.0,
   "link_rate_bps": 1000000.0,
-  "link_utilization": 0.9773857807632506,
+  "link_utilization": 0.981043108080526,
   "integrity_match": true,
   "input_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
   "received_sha256": "2dd0334c371fd1e59c16adaf2e070596dd947b2015ef64bf941b96cb9abbfd80",
-  "timeout_count": 1,
+  "timeout_count": 0,
   "rtt_ms": {
-    "count": 256,
-    "min": 48.91,
-    "mean": 254.95766796875,
-    "max": 305.413
+    "count": 257,
+    "min": 48.926,
+    "mean": 254.01058754863814,
+    "max": 305.38
   },
   "srtt_ms": {
-    "count": 256,
-    "min": 48.91,
-    "mean": 249.07588671874998,
-    "max": 273.054
+    "count": 257,
+    "min": 48.926,
+    "mean": 248.15461089494164,
+    "max": 265.099
   },
   "rto_ms": {
-    "count": 256,
-    "min": 128.838,
-    "mean": 280.03400390625,
-    "max": 506.044
+    "count": 257,
+    "min": 128.886,
+    "mean": 276.8596498054475,
+    "max": 505.842
   },
   "receiver_event_counts": {
     "RECV_DATA": 256,
-    "ACK_SEND": 258,
-    "RECV_DUP": 1,
+    "ACK_SEND": 257,
     "FIN_RECV": 1
   },
   "emulator_event_counts": {
-    "ARRIVE": 516,
-    "ENQUEUE": 516,
-    "DELIVER": 516
+    "ARRIVE": 514,
+    "ENQUEUE": 514,
+    "DELIVER": 514
   },
   "emulator_s2r_delay_ms": {
-    "count": 258,
-    "min": 28.404,
-    "mean": 234.42567829457366,
-    "max": 284.896
+    "count": 257,
+    "min": 28.381,
+    "mean": 233.35099221789883,
+    "max": 284.813
   },
   "emulator_r2s_delay_ms": {
-    "count": 258,
-    "min": 20.139,
-    "mean": 20.271523255813953,
-    "max": 20.427
+    "count": 257,
+    "min": 20.142,
+    "mean": 20.314420233463036,
+    "max": 20.423
   }
 }
